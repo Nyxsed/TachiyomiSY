@@ -1,8 +1,16 @@
 # Mihon
 
-TachiyomiSY is a fork of [Mihon](https://github.com/mihonapp/mihon) — an Android manga reader (Kotlin, Jetpack Compose, Gradle Kotlin DSL). All development happens on `master`. New Mihon commits are brought in by **cherry-picking** from the `mihon` remote (upstream), not by merging.
+TachiyomiSY is a fork of [Mihon](https://github.com/mihonapp/mihon) — an Android manga reader (Kotlin, Jetpack Compose, Gradle Kotlin DSL). The upstream TachiyomiSY project brings in new Mihon commits by **cherry-picking**.
 
 IMPORTANT: When applicable, prefer using android-studio-index MCP tools for code navigation and refactoring.
+
+## Personal builds
+
+- Keep local `master` as a mirror of `origin/master`. The `origin` remote points to the original `jobobby04/TachiyomiSY` repository and is fetch-only for this workflow.
+- Keep personal changes on `personal/build`. Start new feature branches from it and merge verified features back into it. Keep each feature in its own commit and obtain confirmation before committing.
+- With a clean working tree, run `git fetch origin`, `git switch master`, and `git merge --ff-only origin/master`. Then run `git switch personal/build` and `git merge master`. Resolve conflicts on `personal/build` while preserving the personal changes and the intent of the upstream update.
+- Build the personal APK from `personal/build` with Temurin JDK 25 and `./gradlew spotlessCheck assembleDebug`. On Windows use `./gradlew.bat`. The APK is at `app/build/outputs/apk/debug/app-debug.apk`. Keep the same application ID and signing key to install updates over an existing personal build.
+- Push personal branches only to a separate remote for the user's own fork and only when requested.
 
 ## Code
 
