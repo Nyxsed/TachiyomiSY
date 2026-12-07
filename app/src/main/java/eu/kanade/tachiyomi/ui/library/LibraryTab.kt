@@ -99,6 +99,7 @@ fun LibraryTab() {
                 LibraryGroup.BY_DEFAULT -> null
                 LibraryGroup.BY_SOURCE, LibraryGroup.BY_TRACK_STATUS -> category?.id?.toString()
                 LibraryGroup.BY_STATUS -> category?.id?.minus(1)?.toString()
+                LibraryGroup.BY_AUTHOR -> category?.let { if (it.id == LibraryGroup.UNKNOWN_AUTHOR_ID) "" else it.name }
                 else -> null
             },
         )

@@ -27,6 +27,7 @@ import eu.kanade.tachiyomi.util.system.isPreviewBuildType
 import kotlinx.coroutines.flow.map
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Label
+import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.materialsymbols.rounded.Refresh
 import mihon.icons.materialsymbols.rounded.Sync
 import mihon.icons.sy.custommaterialsymbols.SYCustomMaterialSymbols
@@ -373,6 +374,7 @@ private fun groupTypeIcon(type: Int): ImageVector {
         LibraryGroup.BY_STATUS -> SYMaterialSymbols.Rounded.Timelapse
         LibraryGroup.BY_TRACK_STATUS -> MaterialSymbols.Rounded.Sync
         LibraryGroup.BY_SOURCE -> SYMaterialSymbols.RoundedFilled.Explore
+        LibraryGroup.BY_AUTHOR -> MaterialSymbols.Rounded.Person
         LibraryGroup.UNGROUPED -> SYCustomMaterialSymbols.Rounded.Ungroup
         else -> MaterialSymbols.AutoMirroredRounded.Label
     }
@@ -382,6 +384,7 @@ fun groupTypeStringRes(type: Int, hasCategories: Boolean = true): StringResource
     return when (type) {
         LibraryGroup.BY_STATUS -> MR.strings.status
         LibraryGroup.BY_SOURCE -> MR.strings.label_sources
+        LibraryGroup.BY_AUTHOR -> SYMR.strings.library_group_authors
         LibraryGroup.BY_TRACK_STATUS -> SYMR.strings.tracking_status
         LibraryGroup.UNGROUPED -> SYMR.strings.ungrouped
         else -> if (hasCategories) MR.strings.categories else SYMR.strings.ungrouped
@@ -399,6 +402,7 @@ private fun ColumnScope.GroupPage(
             add(LibraryGroup.BY_DEFAULT)
             add(LibraryGroup.BY_SOURCE)
             add(LibraryGroup.BY_STATUS)
+            add(LibraryGroup.BY_AUTHOR)
             if (trackers.isNotEmpty()) {
                 add(LibraryGroup.BY_TRACK_STATUS)
             }

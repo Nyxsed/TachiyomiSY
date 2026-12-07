@@ -1296,6 +1296,33 @@ class LibraryViewModel(
                 }
             }
 
+            LibraryGroup.BY_AUTHOR -> {
+                val itemsByAuthor = mutableMapOf<String?, MutableList<LibraryItem>>()
+                forEach { item ->
+                    val authors = LibraryGroup.authorNames(item.libraryManga.manga.author)
+                    for (author in authors.ifEmpty { listOf(null) }) {
+                        itemsByAuthor.getOrPut(author) { mutableListOf() }.add(item)
+                    }
+                }
+
+                val unknownAuthor = context.stringResource(MR.strings.unknown_author)
+                itemsByAuthor.entries
+                    .sortedWith(
+                        compareByDescending<Map.Entry<String?, List<LibraryItem>>> { it.value.size }
+                            .thenBy(String.CASE_INSENSITIVE_ORDER) { it.key ?: unknownAuthor }
+                            .thenBy { it.key },
+                    )
+                    .mapIndexed { index, (author, items) ->
+                        Category(
+                            id = if (author == null) LibraryGroup.UNKNOWN_AUTHOR_ID else index.toLong() + 1,
+                            name = author ?: unknownAuthor,
+                            order = index.toLong(),
+                            flags = 0,
+                        ) to items
+                    }
+                    .toMap()
+            }
+
             else -> emptyMap()
         }.toSortedMap(compareBy { it.order })
             .mapValues { (_, libraryItem) -> libraryItem.fastMap { it.id } }

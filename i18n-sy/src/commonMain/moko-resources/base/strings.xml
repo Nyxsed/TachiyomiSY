@@ -466,6 +466,7 @@ When this option is disabled, the gestures still work the same way, but those in
     <!-- Library Grouping -->
     <string name="tracking_status">Tracking status</string>
     <string name="ungrouped">Ungrouped</string>
+    <string name="library_group_authors">Authors</string>
     <string name="not_tracked">Not tracked</string>
 
     <!-- Favorites Sync -->
