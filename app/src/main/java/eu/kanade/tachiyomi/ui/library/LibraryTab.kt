@@ -188,6 +188,19 @@ fun LibraryTab() {
                     // SY <--
                 },
                 // SY -->
+                onClickFullRefresh = {
+                    val selectedIds = state.selection
+                    scope.launch {
+                        if (selectedIds.isEmpty()) return@launch
+                        val started = LibraryUpdateWorker.refreshSelected(context.workManager, selectedIds)
+                        val message = if (started) {
+                            context.stringResource(SYMR.strings.updating_selected_manga)
+                        } else {
+                            context.stringResource(MR.strings.update_already_running)
+                        }
+                        snackbarHostState.showSnackbar(message)
+                    }
+                },
                 onClickCleanTitles = viewModel::cleanTitles.takeIf { state.showCleanTitles },
                 onClickCollectRecommendations = viewModel::showRecommendationSearchDialog.takeIf { state.selection.size > 1 },
                 onClickAddToMangaDex = viewModel::syncMangaToDex.takeIf { state.showAddToMangadex },

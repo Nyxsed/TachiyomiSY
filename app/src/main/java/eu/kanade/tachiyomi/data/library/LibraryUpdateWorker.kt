@@ -18,6 +18,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.WorkQuery
 import androidx.work.WorkerParameters
+import androidx.work.await
 import androidx.work.workDataOf
 import dev.zacsweers.metro.Inject
 import eu.kanade.domain.manga.interactor.UpdateManga
@@ -45,6 +46,7 @@ import exh.metadata.metadata.toMemo
 import exh.source.LIBRARY_UPDATE_EXCLUDED_SOURCES
 import exh.source.MERGED_SOURCE_ID
 import exh.source.mangaDexSourceIds
+import exh.util.ThrottleManager
 import exh.util.nullIfBlank
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +56,9 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
@@ -193,13 +197,30 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         val group = inputData.getInt(KEY_GROUP, LibraryGroup.BY_DEFAULT)
         val groupExtra = inputData.getString(KEY_GROUP_EXTRA)
         // SY <--
-        addMangaToQueue(categoryId, /* SY --> */ group, groupExtra /* SY <-- */)
+        // SY -->
+        if (target == Target.FULL_REFRESH) {
+            val selectedIds = tags.asSequence()
+                .filter { it.startsWith(SELECTED_MANGA_TAG_PREFIX) }
+                .flatMap { it.removePrefix(SELECTED_MANGA_TAG_PREFIX).splitToSequence(',') }
+                .map(String::toLong)
+                .toSet()
+            mangaToUpdate = getLibraryManga.await()
+                .filter { it.manga.id in selectedIds }
+                .distinctBy { it.manga.id }
+                .sortedBy { it.manga.title }
+        } else {
+            // SY <--
+            addMangaToQueue(categoryId, /* SY --> */ group, groupExtra /* SY <-- */)
+            // SY -->
+        }
+        // SY <--
 
         return withContext(Dispatchers.IO) {
             try {
                 when (target) {
                     Target.CHAPTERS -> updateChapterList()
                     // SY -->
+                    Target.FULL_REFRESH -> updateChapterList(forceRefresh = true)
                     Target.SYNC_FOLLOWS -> syncFollows()
                     Target.PUSH_FAVORITES -> pushFavorites()
                     // SY <--
@@ -378,8 +399,12 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
      *
      * @return an observable delivering the progress of each update.
      */
-    private suspend fun updateChapterList() {
-        val semaphore = Semaphore(5)
+    private suspend fun updateChapterList(/* SY --> */ forceRefresh: Boolean = false /* SY <-- */) {
+        // SY -->
+        // A selected merged title can share chapters with another selected title.
+        val serializeSources = forceRefresh && mangaToUpdate.any { it.manga.source == MERGED_SOURCE_ID }
+        // SY <--
+        val semaphore = Semaphore(/* SY --> */ if (serializeSources) 1 else /* SY <-- */ 5)
         val progressCount = AtomicInt(0)
         val currentlyUpdatingManga = CopyOnWriteArrayList<Manga>()
         val newUpdates = CopyOnWriteArrayList<Pair<Manga, Array<Chapter>>>()
@@ -388,13 +413,18 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         val timeZone = TimeZone.currentSystemDefault()
         val fetchWindow = fetchInterval.getWindow(Clock.System.now().toLocalDateTime(timeZone).date, timeZone)
         // SY -->
-        val mdlistLogged = mdList.isLoggedIn
+        val mdlistLogged = !forceRefresh && mdList.isLoggedIn
+        val throttleManager = ThrottleManager()
+        val throttleMutex = Mutex()
+        val throttle: suspend () -> Unit = {
+            if (forceRefresh) throttleMutex.withLock { throttleManager.throttle() }
+        }
         // SY <--
 
         coroutineScope {
             mangaToUpdate.groupBy { it.manga.source }
                 // SY -->
-                .filterNot { it.key in LIBRARY_UPDATE_EXCLUDED_SOURCES }
+                .filter { forceRefresh || it.key !in LIBRARY_UPDATE_EXCLUDED_SOURCES }
                 // SY <--
                 .values
                 .sortedByDescending { it.size }
@@ -440,7 +470,14 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                                     manga,
                                 ) {
                                     try {
-                                        val newChapters = updateManga(manga, fetchWindow)
+                                        val newChapters = updateManga(
+                                            manga,
+                                            fetchWindow,
+                                            // SY -->
+                                            forceRefresh,
+                                            throttle,
+                                            // SY <--
+                                        )
                                             .sortedByDescending { it.sourceOrder }
 
                                         if (newChapters.isNotEmpty()) {
@@ -460,6 +497,9 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                                             newUpdates.add(manga to newChapters.toTypedArray())
                                         }
                                     } catch (e: Throwable) {
+                                        // SY -->
+                                        if (e is CancellationException) throw e
+                                        // SY <--
                                         val errorMessage = when (e) {
                                             is NoChaptersException -> context.stringResource(
                                                 MR.strings.no_chapters_error,
@@ -526,15 +566,26 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
      * @param manga the manga to update.
      * @return a pair of the inserted and removed chapters.
      */
-    private suspend fun updateManga(manga: Manga, fetchWindow: ClosedRange<Instant>): List<Chapter> {
+    private suspend fun updateManga(
+        manga: Manga,
+        fetchWindow: ClosedRange<Instant>,
+        // SY -->
+        forceRefresh: Boolean,
+        throttle: suspend () -> Unit,
+        // SY <--
+    ): List<Chapter> {
         val source = sourceManager.getOrStub(manga.source)
 
         val update = updateMangaFromRemote(
             source = source,
             manga = manga,
-            fetchDetails = libraryPreferences.autoUpdateMetadata.get(),
+            fetchDetails = /* SY --> */ forceRefresh || /* SY <-- */ libraryPreferences.autoUpdateMetadata.get(),
             fetchChapters = true,
             fetchWindow = fetchWindow,
+            // SY -->
+            forceRefresh = forceRefresh,
+            throttleFunc = throttle,
+            // SY <--
         )
             .getOrThrow()
 
@@ -700,6 +751,8 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         CHAPTERS, // Manga chapters
 
         // SY -->
+        FULL_REFRESH,
+
         SYNC_FOLLOWS, // MangaDex specific, pull mangadex manga in reading, rereading
 
         PUSH_FAVORITES, // MangaDex specific, push mangadex manga to mangadex
@@ -733,6 +786,27 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
          */
         const val KEY_GROUP = "group"
         const val KEY_GROUP_EXTRA = "group_extra"
+
+        private const val SELECTED_MANGA_TAG_PREFIX = "LibraryUpdate-manga:"
+
+        suspend fun refreshSelected(workManager: WorkManager, mangaIds: Set<Long>): Boolean {
+            if (mangaIds.isEmpty() || workManager.isRunning(TAG)) return false
+
+            val request = OneTimeWorkRequestBuilder<LibraryUpdateWorker>()
+                .addTag(TAG)
+                .addTag(WORK_NAME_MANUAL)
+                .setInputData(workDataOf(KEY_TARGET to Target.FULL_REFRESH.name))
+                .apply {
+                    // WorkManager caps input data at 10 KB, which a library selection can exceed.
+                    mangaIds.chunked(256).forEach { ids ->
+                        addTag(SELECTED_MANGA_TAG_PREFIX + ids.joinToString(","))
+                    }
+                }
+                .build()
+
+            workManager.enqueueUniqueWork(WORK_NAME_MANUAL, ExistingWorkPolicy.KEEP, request).await()
+            return workManager.getWorkInfoByIdFlow(request.id).first() != null
+        }
         // SY <--
 
         fun setupTask(

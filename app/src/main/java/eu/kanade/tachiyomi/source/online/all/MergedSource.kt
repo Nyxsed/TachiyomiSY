@@ -120,9 +120,7 @@ class MergedSource(
                     require(isNotEmpty()) { "Manga merged entries are empty, info unavailable, merge is likely corrupted" }
                 }
 
-            val infoMangaId = getMergeSettings.await(mergedManga.id)?.infoMangaId
-            val infoEntry = mangaEntries.firstOrNull { it.mangaId == infoMangaId }
-                ?: mangaEntries.first()
+            val infoEntry = getInfoEntry(mergedManga.id, mangaEntries)
             val dbManga = getManga.await(infoEntry.mangaId)?.toSManga()
             (dbManga ?: mergedManga.toSManga()).copy(
                 url = manga.url,
@@ -130,12 +128,20 @@ class MergedSource(
         }
     }
 
-    suspend fun fetchChaptersAndSync(manga: Manga, downloadChapters: Boolean = true): List<Chapter> {
+    suspend fun fetchChaptersAndSync(
+        manga: Manga,
+        downloadChapters: Boolean = true,
+        fetchDetails: Boolean = false,
+        fetchChapters: Boolean = true,
+        forceRefresh: Boolean = false,
+        throttleFunc: suspend () -> Unit = {},
+    ): List<Chapter> {
         val mangaEntries = getMergedEntriesById.await(manga.id)
         require(mangaEntries.isNotEmpty()) {
             "Manga merged entries are empty, chapters unavailable, merge is likely corrupted"
         }
 
+        val infoMangaId = if (fetchDetails) getInfoEntry(manga.id, mangaEntries).mangaId else null
         val semaphore = Semaphore(5)
         var exception: Exception? = null
         return supervisorScope {
@@ -145,12 +151,16 @@ class MergedSource(
                         semaphore.withPermit {
                             try {
                                 val (source, loadedManga, _) = entry.load()
-                                if (loadedManga != null && entry.fetchChapterUpdates) {
+                                val refreshDetails = entry.mangaId == infoMangaId
+                                val refreshChapters = fetchChapters && (forceRefresh || entry.fetchChapterUpdates)
+                                if (loadedManga != null && (refreshDetails || refreshChapters)) {
                                     val results = updateMangaFromRemote(
                                         source,
                                         loadedManga,
-                                        fetchDetails = false,
-                                        fetchChapters = true,
+                                        fetchDetails = refreshDetails,
+                                        fetchChapters = refreshChapters,
+                                        forceRefresh = forceRefresh,
+                                        throttleFunc = throttleFunc,
                                     ).getOrThrow().newChapters
 
                                     if (downloadChapters && entry.downloadChapters) {
@@ -179,6 +189,11 @@ class MergedSource(
         }.also {
             exception?.let { throw it }
         }
+    }
+
+    private suspend fun getInfoEntry(mangaId: Long, mangaEntries: List<MergedEntry>): MergedEntry {
+        val infoMangaId = getMergeSettings.await(mangaId)?.infoMangaId
+        return mangaEntries.firstOrNull { it.mangaId == infoMangaId } ?: mangaEntries.first()
     }
 
     suspend fun MergedEntry.load(): LoadedMangaSource {

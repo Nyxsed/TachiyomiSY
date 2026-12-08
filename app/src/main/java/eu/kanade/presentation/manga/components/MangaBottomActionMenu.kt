@@ -240,6 +240,7 @@ fun LibraryBottomActionMenu(
     onDeleteClicked: () -> Unit,
     onMigrateClicked: (() -> Unit)/* SY --> */?/* SY <-- */,
     // SY -->
+    onClickFullRefresh: () -> Unit,
     onClickCleanTitles: (() -> Unit)?,
     onClickCollectRecommendations: (() -> Unit)?,
     onClickAddToMangaDex: (() -> Unit)?,
@@ -272,7 +273,7 @@ fun LibraryBottomActionMenu(
                 }
             }
             // SY -->
-            val showOverflow = onClickCleanTitles != null ||
+            val showOverflow = visible || onClickCleanTitles != null ||
                 onClickAddToMangaDex != null ||
                 onClickResetInfo != null ||
                 onClickCollectRecommendations != null ||
@@ -350,6 +351,13 @@ fun LibraryBottomActionMenu(
                         expanded = overFlowOpen,
                         onDismissRequest = { overFlowOpen = false },
                     ) {
+                        DropdownMenuItem(
+                            text = { Text(stringResource(SYMR.strings.action_full_refresh_selected)) },
+                            onClick = {
+                                overFlowOpen = false
+                                onClickFullRefresh()
+                            },
+                        )
                         if (moveMarkPrev) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(MR.strings.action_mark_as_unread)) },

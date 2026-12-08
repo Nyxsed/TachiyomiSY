@@ -69,12 +69,25 @@ class UpdateMangaFromRemote(
         fetchWindow: ClosedRange<Instant>? = null,
         // SY -->
         throttleFunc: suspend () -> Unit = {},
+        forceRefresh: Boolean = false,
         // SY <--
     ): Result<RemoteMangaUpdate> = withContext(Dispatchers.IO) {
         try {
             val chapters = chapterRepository.getChapterByMangaId(manga.id)
                 .sortedBy { it.sourceOrder }
             // SY -->
+            val refreshedMergedChapters = if (forceRefresh && source is MergedSource) {
+                source.fetchChaptersAndSync(
+                    manga = manga,
+                    downloadChapters = false,
+                    fetchDetails = fetchDetails,
+                    fetchChapters = fetchChapters,
+                    forceRefresh = true,
+                    throttleFunc = throttleFunc,
+                )
+            } else {
+                null
+            }
             val update = if (source is EHentai) {
                 source.getMangaUpdate(
                     manga = manga.toSManga(),
@@ -92,16 +105,27 @@ class UpdateMangaFromRemote(
                 )
             }
             // SY <--
-            awaitUpdateFromSource(manga, update.manga, manualFetch)
             // SY -->
-            val newChapters = if (source is MergedSource) {
+            if (!forceRefresh || fetchDetails) {
+                // SY <--
+                awaitUpdateFromSource(
+                    manga,
+                    update.manga,
+                    manualFetch,
+                    /* SY --> */ forceRefresh, /* SY <-- */
+                )
+                // SY -->
+            }
+            // SY <--
+            // SY -->
+            val newChapters = refreshedMergedChapters ?: if (source is MergedSource) {
                 source.fetchChaptersAndSync(manga, downloadChapters = manualFetch)
             } else {
                 syncChaptersWithSource.await(
                     rawSourceChapters = update.chapters,
                     manga = manga,
                     source = source,
-                    manualFetch = manualFetch,
+                    manualFetch = manualFetch || forceRefresh,
                     fetchWindow = fetchWindow,
                 )
             }
@@ -119,6 +143,9 @@ class UpdateMangaFromRemote(
         localManga: Manga,
         remoteManga: SManga,
         manualFetch: Boolean,
+        // SY -->
+        forceRefresh: Boolean,
+        // SY <--
     ): Boolean {
         val remoteTitle = try {
             remoteManga.title
@@ -126,18 +153,14 @@ class UpdateMangaFromRemote(
             ""
         }
 
-        // if the manga isn't a favorite (or 'update titles' preference is enabled), set its title from source and update in db
-        val title =
-            if (remoteTitle.isNotEmpty() && (!localManga.favorite || libraryPreferences.updateMangaTitles.get())) {
-                remoteTitle
-            } else {
-                null
-            }
+        val updateTitle = /* SY --> */ forceRefresh || /* SY <-- */ !localManga.favorite || libraryPreferences.updateMangaTitles.get()
+        val title = remoteTitle.takeIf { it.isNotEmpty() && updateTitle }
 
         val coverLastModified = when {
             // Never refresh covers if the url is empty to avoid "losing" existing covers
             remoteManga.thumbnail_url.isNullOrEmpty() -> null
-            !manualFetch && localManga.thumbnailUrl == remoteManga.thumbnail_url -> null
+            !(manualFetch /* SY --> */ || forceRefresh /* SY <-- */) &&
+                localManga.thumbnailUrl == remoteManga.thumbnail_url -> null
             localManga.isLocal() -> Clock.System.now()
             localManga.hasCustomCover(coverCache) -> {
                 coverCache.deleteFromCache(localManga, false)

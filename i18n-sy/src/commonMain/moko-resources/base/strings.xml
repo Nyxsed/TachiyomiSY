@@ -179,6 +179,8 @@
 
     <!-- Library settings -->
     <string name="pref_sorting_settings">Sorting Settings</string>
+    <string name="action_full_refresh_selected">Fully refresh selected manga</string>
+    <string name="updating_selected_manga">Refreshing selected manga</string>
     <string name="library_group_updates">Library dynamic category updates</string>
     <string name="library_group_updates_global">Always launch global updates</string>
     <string name="library_group_updates_all_but_ungrouped">Launch global updates only for ungrouped, category updates for others</string>
