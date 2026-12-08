@@ -702,5 +702,18 @@ When this option is disabled, the gestures still work the same way, but those in
 
     <!-- Humanize time -->
     <string name="humanize_fallback">moments ago</string>
+    <string name="library_organize_by_tag">Organize by tag</string>
+    <string name="library_organize_by_tag_destination">Choose destination</string>
+    <string name="library_organize_by_tag_search">Find a tag</string>
+    <string name="library_organize_by_tag_keep">No destination</string>
+    <string name="library_organize_by_tag_no_categories">Create a destination category to organize this tab.</string>
+    <string name="library_organize_by_tag_no_tags">No tagged entries in this category.</string>
+    <string name="library_organize_by_tag_no_matches">No tags match your search.</string>
+    <string name="library_organize_by_tag_count">Entries to move: %1$d</string>
+    <string name="library_organize_by_tag_moved">Entries moved: %1$d</string>
+    <string name="library_organize_by_tag_save_rules">Save rules</string>
+    <string name="library_organize_by_tag_move">Move entries</string>
+    <string name="library_organize_by_tag_priority">Priority</string>
+    <string name="library_organize_by_tag_failed">Could not move entries. Try again.</string>
     <string name="new_only">New Only</string>
 </resources>

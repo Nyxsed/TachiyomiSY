@@ -38,6 +38,7 @@ fun LibraryToolbar(
     onClickGlobalUpdate: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
     // SY -->
+    onClickOrganizeByTag: (() -> Unit)?,
     onClickSyncNow: () -> Unit,
     onClickSyncExh: (() -> Unit)?,
     isSyncEnabled: Boolean,
@@ -62,6 +63,7 @@ fun LibraryToolbar(
         onClickGlobalUpdate = onClickGlobalUpdate,
         onClickOpenRandomManga = onClickOpenRandomManga,
         // SY -->
+        onClickOrganizeByTag = onClickOrganizeByTag,
         onClickSyncNow = onClickSyncNow,
         onClickSyncExh = onClickSyncExh,
         isSyncEnabled = isSyncEnabled,
@@ -81,6 +83,7 @@ private fun LibraryRegularToolbar(
     onClickGlobalUpdate: () -> Unit,
     onClickOpenRandomManga: () -> Unit,
     // SY -->
+    onClickOrganizeByTag: (() -> Unit)?,
     onClickSyncNow: () -> Unit,
     onClickSyncExh: (() -> Unit)?,
     isSyncEnabled: Boolean,
@@ -133,6 +136,14 @@ private fun LibraryRegularToolbar(
                 )./* SY --> */toMutableList().apply {
                     /* SY <-- */
                     // SY -->
+                    if (onClickOrganizeByTag != null) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(SYMR.strings.library_organize_by_tag),
+                                onClick = onClickOrganizeByTag,
+                            ),
+                        )
+                    }
                     if (onClickSyncExh != null) {
                         add(
                             AppBar.OverflowAction(

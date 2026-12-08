@@ -99,6 +99,7 @@ import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibraryGroup
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.library.model.LibrarySort
+import tachiyomi.domain.library.model.TagCategoryRule
 import tachiyomi.domain.library.model.sort
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetLibraryManga
@@ -109,6 +110,7 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaUpdate
 import tachiyomi.domain.manga.model.MangaUserInfoUpdate
 import tachiyomi.domain.manga.model.applyFilter
+import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.domain.track.interactor.GetTracks
 import tachiyomi.domain.track.interactor.GetTracksPerManga
@@ -143,6 +145,7 @@ class LibraryViewModel(
     private val trackerManager: TrackerManager,
 
     // SY -->
+    private val mangaRepository: MangaRepository,
     private val exhPreferences: ExhPreferences,
     private val sourcePreferences: SourcePreferences,
     private val getMergedMangaById: GetMergedMangaById,
@@ -1205,6 +1208,10 @@ class LibraryViewModel(
         data class DeleteManga(val manga: List<Manga>) : Dialog
 
         // SY -->
+        data class OrganizeByTag(
+            val source: Category,
+            val savedRules: Map<String, TagCategoryRule>,
+        ) : Dialog
         data object SyncFavoritesWarning : Dialog
         data object SyncFavoritesConfirm : Dialog
         data class RecommendationSearchSheet(val manga: List<Manga>) : Dialog
@@ -1350,6 +1357,35 @@ class LibraryViewModel(
 
     fun onAcceptSyncWarning() {
         exhPreferences.exhShowSyncIntro.set(false)
+    }
+
+    fun openOrganizeByTagDialog() {
+        val currentState = state.value
+        if (currentState.groupType != LibraryGroup.BY_DEFAULT) return
+        val source = currentState.activeCategory ?: return
+        dialog.update { Dialog.OrganizeByTag(source, libraryPreferences.tagCategoryRules(source).get()) }
+    }
+
+    fun saveTagCategoryRules(source: Category, rules: Map<String, TagCategoryRule>) {
+        libraryPreferences.tagCategoryRules(source).set(rules)
+        dialog.update { current ->
+            if (current is Dialog.OrganizeByTag && current.source.id == source.id) {
+                current.copy(savedRules = rules)
+            } else {
+                current
+            }
+        }
+    }
+
+    suspend fun organizeByTag(sourceId: Long, destinations: Map<Long, Set<Long>>): Int? {
+        return try {
+            mangaRepository.moveMangaToCategories(sourceId, destinations)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Failed to organize the library by tag" }
+            null
+        }
     }
 
     fun openFavoritesSyncDialog() {

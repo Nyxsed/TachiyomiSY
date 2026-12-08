@@ -165,6 +165,22 @@ class MangaRepositoryImpl(
         }
     }
 
+    // SY -->
+    override suspend fun moveMangaToCategories(sourceId: Long, destinations: Map<Long, Set<Long>>): Int {
+        return database.transactionWithResult {
+            val entries = getLibraryManga().filter { sourceId in it.categories && it.manga.id in destinations }
+            entries.forEach { entry ->
+                val mangaId = entry.manga.id
+                destinations.getValue(mangaId).forEach { categoryId ->
+                    database.manga_categoryQueries.insert(mangaId = mangaId, categoryId = categoryId)
+                }
+                database.manga_categoryQueries.deleteMangaCategory(mangaId = mangaId, categoryId = sourceId)
+            }
+            entries.size
+        }
+    }
+    // SY <--
+
     override suspend fun getExcludedScanlators(mangaId: Long): Set<String> {
         return database.excluded_scanlatorQueries
             .getExcludedScanlatorsByMangaId(mangaId)

@@ -24,6 +24,7 @@ import dev.zacsweers.metrox.viewmodel.metroViewModel
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.library.LibrarySettingsDialog
+import eu.kanade.presentation.library.OrganizeByTagDialog
 import eu.kanade.presentation.library.components.LibraryContent
 import eu.kanade.presentation.library.components.LibraryToolbar
 import eu.kanade.presentation.library.components.MergeFinishedDialog
@@ -145,6 +146,9 @@ fun LibraryTab() {
                     }
                 },
                 // SY -->
+                onClickOrganizeByTag = viewModel::openOrganizeByTagDialog.takeIf {
+                    state.groupType == LibraryGroup.BY_DEFAULT && state.activeCategory != null
+                },
                 onClickSyncNow = {
                     scope.launch {
                         if (!SyncDataJob.isRunning(context)) {
@@ -339,6 +343,32 @@ fun LibraryTab() {
             )
         }
         // SY -->
+        is LibraryViewModel.Dialog.OrganizeByTag -> {
+            val sourceEntries = remember(state.libraryData.favorites, dialog.source.id) {
+                state.libraryData.favorites.map { it.libraryManga }.filter { dialog.source.id in it.categories }
+            }
+            OrganizeByTagDialog(
+                source = dialog.source,
+                categories = state.libraryData.categories,
+                entries = sourceEntries,
+                savedRules = dialog.savedRules,
+                onDismissRequest = onDismissRequest,
+                onSaveRules = { viewModel.saveTagCategoryRules(dialog.source, it) },
+                onApply = { destinations ->
+                    val moved = viewModel.organizeByTag(dialog.source.id, destinations)
+                    if (moved != null) {
+                        onDismissRequest()
+                        scope.launch {
+                            snackbarHostState.showSnackbar(
+                                context.stringResource(SYMR.strings.library_organize_by_tag_moved, moved),
+                            )
+                        }
+                    }
+                    moved != null
+                },
+            )
+        }
+
         LibraryViewModel.Dialog.SyncFavoritesWarning -> {
             SyncFavoritesWarningDialog(
                 onDismissRequest = onDismissRequest,

@@ -1,0 +1,248 @@
+package eu.kanade.presentation.library
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import eu.kanade.presentation.components.AppBar
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.Json
+import tachiyomi.domain.category.model.Category
+import tachiyomi.domain.library.model.LibraryManga
+import tachiyomi.domain.library.model.TagCategoryRule
+import tachiyomi.i18n.MR
+import tachiyomi.i18n.sy.SYMR
+import tachiyomi.presentation.core.i18n.stringResource
+
+/**
+ * SY-specific file
+ */
+@Composable
+fun OrganizeByTagDialog(
+    source: Category,
+    categories: List<Category>,
+    entries: List<LibraryManga>,
+    savedRules: Map<String, TagCategoryRule>,
+    onDismissRequest: () -> Unit,
+    onSaveRules: (Map<String, TagCategoryRule>) -> Unit,
+    onApply: suspend (Map<Long, Set<Long>>) -> Boolean,
+) {
+    val scope = rememberCoroutineScope()
+    var rules by rememberSaveable(
+        source.id,
+        stateSaver = Saver(
+            save = { Json.encodeToString(it) },
+            restore = { Json.decodeFromString<Map<String, TagCategoryRule>>(it) },
+        ),
+    ) { mutableStateOf(savedRules) }
+    var query by rememberSaveable(source.id) { mutableStateOf("") }
+    var applying by remember { mutableStateOf(false) }
+    var failed by remember { mutableStateOf(false) }
+    val targets = remember(categories, source.id) {
+        categories.filter { !it.isSystemCategory && it.id != source.id }
+    }
+    val tags = remember(entries, rules.keys) {
+        val entryTags = entries.flatMap { it.manga.genre.orEmpty() }.map(String::trim)
+        (entryTags + rules.keys).filter(String::isNotEmpty)
+            .distinctBy(String::lowercase)
+            .sortedWith(String.CASE_INSENSITIVE_ORDER)
+    }
+    val visibleTags = remember(tags, query) { tags.filter { it.contains(query.trim(), ignoreCase = true) } }
+    val moves = remember(entries, targets, rules) {
+        val targetUids = targets.associate { it.id to it.uid }
+        entries.mapNotNull { entry ->
+            val matches = entry.manga.genre.orEmpty().mapNotNull { genre ->
+                rules[genre.trim().lowercase()]?.takeIf { targetUids[it.categoryId] == it.categoryUid }
+            }
+            val priorityMatches = matches.filter { it.isPriority }
+            val destinations = priorityMatches.ifEmpty { matches }.mapTo(mutableSetOf()) { it.categoryId }
+            if (destinations.isEmpty()) null else entry.manga.id to destinations.toSet()
+        }.toMap()
+    }
+    val hasUnsavedRules = rules != savedRules
+
+    Dialog(
+        onDismissRequest = { if (!applying) onDismissRequest() },
+        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false),
+    ) {
+        Surface(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.safeDrawingPadding()) {
+                AppBar(
+                    title = stringResource(SYMR.strings.library_organize_by_tag),
+                    subtitle = if (source.isSystemCategory) stringResource(MR.strings.label_default) else source.name,
+                    navigateUp = onDismissRequest.takeUnless { applying },
+                )
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                    enabled = !applying && tags.isNotEmpty(),
+                    label = { Text(stringResource(SYMR.strings.library_organize_by_tag_search)) },
+                    singleLine = true,
+                )
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
+                ) {
+                    if (targets.isEmpty()) {
+                        item { Text(stringResource(SYMR.strings.library_organize_by_tag_no_categories)) }
+                    } else if (tags.isEmpty()) {
+                        item { Text(stringResource(SYMR.strings.library_organize_by_tag_no_tags)) }
+                    } else if (visibleTags.isEmpty()) {
+                        item { Text(stringResource(SYMR.strings.library_organize_by_tag_no_matches)) }
+                    }
+                    items(visibleTags, key = { it.lowercase() }) { tag ->
+                        val key = tag.lowercase()
+                        val rule = rules[key]
+                        val destination = rule?.let {
+                            targets.firstOrNull { category -> category.id == it.categoryId && category.uid == it.categoryUid }
+                        }
+                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(tag, modifier = Modifier.weight(1f))
+                                CategoryMenu(
+                                    selected = destination,
+                                    options = targets,
+                                    placeholder = stringResource(SYMR.strings.library_organize_by_tag_destination),
+                                    enabled = !applying,
+                                    modifier = Modifier.weight(1f),
+                                    canClear = rule != null,
+                                    onSelect = { category ->
+                                        rules = if (category == null) {
+                                            rules - key
+                                        } else {
+                                            rules + (key to TagCategoryRule(category.id, category.uid, rule?.isPriority == true))
+                                        }
+                                        failed = false
+                                    },
+                                )
+                            }
+                            if (rule != null && destination != null) {
+                                FilterChip(
+                                    selected = rule.isPriority,
+                                    onClick = {
+                                        rules = rules + (key to rule.copy(isPriority = !rule.isPriority))
+                                        failed = false
+                                    },
+                                    label = { Text(stringResource(SYMR.strings.library_organize_by_tag_priority)) },
+                                    enabled = !applying,
+                                )
+                            }
+                        }
+                        HorizontalDivider()
+                    }
+                }
+                HorizontalDivider()
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text(stringResource(SYMR.strings.library_organize_by_tag_count, moves.size))
+                    if (failed) {
+                        Text(
+                            text = stringResource(SYMR.strings.library_organize_by_tag_failed),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                    ) {
+                        TextButton(enabled = !applying && hasUnsavedRules, onClick = { onSaveRules(rules) }) {
+                            Text(stringResource(SYMR.strings.library_organize_by_tag_save_rules))
+                        }
+                        Button(
+                            enabled = !applying && !hasUnsavedRules && moves.isNotEmpty(),
+                            onClick = {
+                                applying = true
+                                scope.launch {
+                                    failed = !onApply(moves)
+                                    applying = false
+                                }
+                            },
+                        ) {
+                            Text(stringResource(SYMR.strings.library_organize_by_tag_move))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CategoryMenu(
+    selected: Category?,
+    options: List<Category>,
+    placeholder: String,
+    enabled: Boolean,
+    onSelect: (Category?) -> Unit,
+    modifier: Modifier = Modifier,
+    canClear: Boolean = false,
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val defaultCategory = stringResource(MR.strings.label_default)
+    Box(modifier) {
+        TextButton(onClick = { expanded = true }, enabled = enabled && (options.isNotEmpty() || canClear)) {
+            Text(
+                text = when {
+                    selected == null -> placeholder
+                    selected.isSystemCategory -> defaultCategory
+                    else -> selected.name
+                },
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            if (canClear) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(SYMR.strings.library_organize_by_tag_keep)) },
+                    onClick = {
+                        expanded = false
+                        onSelect(null)
+                    },
+                )
+            }
+            options.forEach { category ->
+                DropdownMenuItem(
+                    text = { Text(if (category.isSystemCategory) defaultCategory else category.name) },
+                    onClick = {
+                        expanded = false
+                        onSelect(category)
+                    },
+                )
+            }
+        }
+    }
+}

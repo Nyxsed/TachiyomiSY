@@ -3,14 +3,17 @@ package tachiyomi.domain.library.service
 import dev.zacsweers.metro.AppScope
 import dev.zacsweers.metro.Inject
 import dev.zacsweers.metro.SingleIn
+import kotlinx.serialization.json.Json
 import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.PreferenceStore
 import tachiyomi.core.common.preference.TriState
 import tachiyomi.core.common.preference.getEnum
+import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.GroupLibraryMode
 import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibraryGroup
 import tachiyomi.domain.library.model.LibrarySort
+import tachiyomi.domain.library.model.TagCategoryRule
 import tachiyomi.domain.manga.model.Manga
 
 @Inject
@@ -18,6 +21,15 @@ import tachiyomi.domain.manga.model.Manga
 class LibraryPreferences(
     private val preferenceStore: PreferenceStore,
 ) {
+
+    // SY -->
+    fun tagCategoryRules(source: Category): Preference<Map<String, TagCategoryRule>> = preferenceStore.getObjectFromString(
+        Preference.appStateKey("library_tag_category_rules_${source.id}_${source.uid}"),
+        emptyMap(),
+        { Json.encodeToString(it) },
+        { Json.decodeFromString(it) },
+    )
+    // SY <--
 
     val displayMode: Preference<LibraryDisplayMode> = preferenceStore.getObjectFromString(
         "pref_display_mode_library",
