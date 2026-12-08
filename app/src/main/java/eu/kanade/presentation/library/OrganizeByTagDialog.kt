@@ -1,20 +1,25 @@
 package eu.kanade.presentation.library
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -30,13 +35,17 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.components.TagActionsMenu
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.ArrowUpward
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.library.model.TagCategoryRule
@@ -55,6 +64,9 @@ fun OrganizeByTagDialog(
     savedRules: Map<String, TagCategoryRule>,
     onDismissRequest: () -> Unit,
     onSaveRules: (Map<String, TagCategoryRule>) -> Unit,
+    onSearch: (String) -> Unit,
+    onGlobalSearch: (String) -> Unit,
+    onCopyTag: (String) -> Unit,
     onApply: suspend (Map<Long, Set<Long>>) -> Boolean,
 ) {
     val scope = rememberCoroutineScope()
@@ -75,7 +87,7 @@ fun OrganizeByTagDialog(
         val entryTags = entries.flatMap { it.manga.genre.orEmpty() }.map(String::trim)
         (entryTags + rules.keys).filter(String::isNotEmpty)
             .distinctBy(String::lowercase)
-            .sortedWith(String.CASE_INSENSITIVE_ORDER)
+            .sortedWith(compareBy<String> { it.lowercase() !in rules }.then(String.CASE_INSENSITIVE_ORDER))
     }
     val visibleTags = remember(tags, query) { tags.filter { it.contains(query.trim(), ignoreCase = true) } }
     val moves = remember(entries, targets, rules) {
@@ -126,40 +138,60 @@ fun OrganizeByTagDialog(
                         val destination = rule?.let {
                             targets.firstOrNull { category -> category.id == it.categoryId && category.uid == it.categoryUid }
                         }
-                        Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalAlignment = Alignment.CenterVertically,
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            var showTagMenu by remember { mutableStateOf(false) }
+                            Box(
+                                modifier = Modifier.weight(1f)
+                                    .heightIn(min = 48.dp)
+                                    .clickable(enabled = !applying, role = Role.Button) { showTagMenu = true },
+                                contentAlignment = Alignment.CenterStart,
                             ) {
-                                Text(tag, modifier = Modifier.weight(1f))
-                                CategoryMenu(
-                                    selected = destination,
-                                    options = targets,
-                                    placeholder = stringResource(SYMR.strings.library_organize_by_tag_destination),
-                                    enabled = !applying,
-                                    modifier = Modifier.weight(1f),
-                                    canClear = rule != null,
-                                    onSelect = { category ->
-                                        rules = if (category == null) {
-                                            rules - key
-                                        } else {
-                                            rules + (key to TagCategoryRule(category.id, category.uid, rule?.isPriority == true))
-                                        }
-                                        failed = false
-                                    },
+                                Text(tag, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                TagActionsMenu(
+                                    expanded = showTagMenu,
+                                    title = tag,
+                                    onDismissRequest = { showTagMenu = false },
+                                    onSearch = { onSearch(tag) },
+                                    onGlobalSearch = { onGlobalSearch(tag) },
+                                    onCopy = { onCopyTag(tag) },
                                 )
                             }
+                            CategoryMenu(
+                                selected = destination,
+                                options = targets,
+                                placeholder = stringResource(SYMR.strings.library_organize_by_tag_destination),
+                                enabled = !applying,
+                                modifier = Modifier.weight(1f),
+                                canClear = rule != null,
+                                onSelect = { category ->
+                                    rules = if (category == null) {
+                                        rules - key
+                                    } else {
+                                        rules + (key to TagCategoryRule(category.id, category.uid, rule?.isPriority == true))
+                                    }
+                                    failed = false
+                                },
+                            )
                             if (rule != null && destination != null) {
-                                FilterChip(
-                                    selected = rule.isPriority,
-                                    onClick = {
-                                        rules = rules + (key to rule.copy(isPriority = !rule.isPriority))
+                                FilledTonalIconToggleButton(
+                                    checked = rule.isPriority,
+                                    onCheckedChange = { priority ->
+                                        rules = rules + (key to rule.copy(isPriority = priority))
                                         failed = false
                                     },
-                                    label = { Text(stringResource(SYMR.strings.library_organize_by_tag_priority)) },
                                     enabled = !applying,
-                                )
+                                ) {
+                                    Icon(
+                                        imageVector = MaterialSymbols.Rounded.ArrowUpward,
+                                        contentDescription = stringResource(SYMR.strings.library_organize_by_tag_priority),
+                                    )
+                                }
+                            } else {
+                                Spacer(Modifier.width(48.dp))
                             }
                         }
                         HorizontalDivider()
@@ -167,7 +199,6 @@ fun OrganizeByTagDialog(
                 }
                 HorizontalDivider()
                 Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
-                    Text(stringResource(SYMR.strings.library_organize_by_tag_count, moves.size))
                     if (failed) {
                         Text(
                             text = stringResource(SYMR.strings.library_organize_by_tag_failed),
@@ -176,10 +207,18 @@ fun OrganizeByTagDialog(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        Text(
+                            text = stringResource(SYMR.strings.library_organize_by_tag_count, moves.size),
+                            modifier = Modifier.weight(1f),
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         TextButton(enabled = !applying && hasUnsavedRules, onClick = { onSaveRules(rules) }) {
-                            Text(stringResource(SYMR.strings.library_organize_by_tag_save_rules))
+                            Text(stringResource(SYMR.strings.library_organize_by_tag_save_rules), maxLines = 1)
                         }
                         Button(
                             enabled = !applying && !hasUnsavedRules && moves.isNotEmpty(),
@@ -191,7 +230,7 @@ fun OrganizeByTagDialog(
                                 }
                             },
                         ) {
-                            Text(stringResource(SYMR.strings.library_organize_by_tag_move))
+                            Text(stringResource(SYMR.strings.library_organize_by_tag_move), maxLines = 1)
                         }
                     }
                 }
@@ -220,7 +259,7 @@ private fun CategoryMenu(
                     selected.isSystemCategory -> defaultCategory
                     else -> selected.name
                 },
-                maxLines = 2,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
         }

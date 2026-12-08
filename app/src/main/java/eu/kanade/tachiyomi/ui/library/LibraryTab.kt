@@ -39,6 +39,7 @@ import eu.kanade.tachiyomi.ui.home.ShowBottomNavEvent
 import eu.kanade.tachiyomi.ui.home.TopLevelRoute
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
+import eu.kanade.tachiyomi.util.system.copyToClipboard
 import eu.kanade.tachiyomi.util.system.toast
 import eu.kanade.tachiyomi.util.system.workManager
 import exh.favorites.FavoritesSyncStatus
@@ -354,6 +355,15 @@ fun LibraryTab() {
                 savedRules = dialog.savedRules,
                 onDismissRequest = onDismissRequest,
                 onSaveRules = { viewModel.saveTagCategoryRules(dialog.source, it) },
+                onSearch = { tag ->
+                    onDismissRequest()
+                    viewModel.search(tag)
+                },
+                onGlobalSearch = { tag ->
+                    onDismissRequest()
+                    navigator.push(GlobalSearchRoute(tag))
+                },
+                onCopyTag = { context.copyToClipboard(it, it) },
                 onApply = { destinations ->
                     val moved = viewModel.organizeByTag(dialog.source.id, destinations)
                     if (moved != null) {

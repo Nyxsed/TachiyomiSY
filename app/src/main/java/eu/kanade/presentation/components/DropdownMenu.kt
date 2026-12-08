@@ -3,11 +3,13 @@ package eu.kanade.presentation.components
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,3 +110,49 @@ fun NestedMenuItem(
         }
     }
 }
+
+// SY -->
+@Composable
+fun TagActionsMenu(
+    expanded: Boolean,
+    onDismissRequest: () -> Unit,
+    onSearch: () -> Unit,
+    onGlobalSearch: () -> Unit,
+    onCopy: () -> Unit,
+    title: String? = null,
+) {
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismissRequest,
+    ) {
+        if (title != null) {
+            Text(
+                text = title,
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                style = MaterialTheme.typography.titleSmall,
+            )
+        }
+        DropdownMenuItem(
+            text = { Text(stringResource(MR.strings.action_search)) },
+            onClick = {
+                onDismissRequest()
+                onSearch()
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(MR.strings.action_global_search)) },
+            onClick = {
+                onDismissRequest()
+                onGlobalSearch()
+            },
+        )
+        DropdownMenuItem(
+            text = { Text(stringResource(MR.strings.action_copy_to_clipboard)) },
+            onClick = {
+                onDismissRequest()
+                onCopy()
+            },
+        )
+    }
+}
+// SY <--
