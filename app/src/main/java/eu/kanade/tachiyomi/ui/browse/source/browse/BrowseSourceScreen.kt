@@ -65,6 +65,7 @@ import mihon.presentation.core.util.collectAsLazyPagingItems
 import tachiyomi.core.common.Constants
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.material.Scaffold
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -206,6 +207,18 @@ fun BrowseSourceScreen(
                             },
                         )
                     }
+                    // SY -->
+                    if (source.supportsLatest) {
+                        FilterChip(
+                            selected = state.listing == Listing.NewOnly,
+                            onClick = {
+                                viewModel.resetFilters()
+                                viewModel.setListing(Listing.NewOnly)
+                            },
+                            label = { Text(text = stringResource(SYMR.strings.new_only)) },
+                        )
+                    }
+                    // SY <--
                     if (/* SY --> */ state.filterable /* SY <-- */) {
                         FilterChip(
                             selected = state.listing is Listing.Search,

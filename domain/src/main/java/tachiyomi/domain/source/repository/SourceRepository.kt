@@ -23,4 +23,8 @@ interface SourceRepository {
     fun getPopular(sourceId: Long): SourcePagingSource
 
     fun getLatest(sourceId: Long): SourcePagingSource
+
+    // SY -->
+    fun getNewOnly(sourceId: Long): SourcePagingSource
+    // SY <--
 }

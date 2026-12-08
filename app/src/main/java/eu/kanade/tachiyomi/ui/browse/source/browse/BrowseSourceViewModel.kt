@@ -451,6 +451,11 @@ import eu.kanade.tachiyomi.source.model.Filter as SourceModelFilter
     sealed class Listing(open val query: String?, open val filters: FilterList) {
         data object Popular : Listing(query = GetRemoteManga.QUERY_POPULAR, filters = FilterList())
         data object Latest : Listing(query = GetRemoteManga.QUERY_LATEST, filters = FilterList())
+
+        // SY -->
+        data object NewOnly : Listing(query = GetRemoteManga.QUERY_NEW_ONLY, filters = FilterList())
+
+        // SY <--
         data class Search(
             override val query: String?,
             override val filters: FilterList,
@@ -461,6 +466,9 @@ import eu.kanade.tachiyomi.source.model.Filter as SourceModelFilter
                 return when (query) {
                     GetRemoteManga.QUERY_POPULAR -> Popular
                     GetRemoteManga.QUERY_LATEST -> Latest
+                    // SY -->
+                    GetRemoteManga.QUERY_NEW_ONLY -> NewOnly
+                    // SY <--
                     else -> Search(query = query, filters = FilterList()) // filters are filled in later
                 }
             }
@@ -551,7 +559,7 @@ import eu.kanade.tachiyomi.source.model.Filter as SourceModelFilter
     fun updateSearch(name: String, onToast: (StringResource) -> Unit) {
         appScope.launch {
             val query = state.value.toolbarQuery?.takeUnless {
-                it.isBlank() || it == GetRemoteManga.QUERY_POPULAR || it == GetRemoteManga.QUERY_LATEST
+                it.isBlank() || Listing.valueOf(it) !is Listing.Search
             }?.trim()
             val filterList = state.value.filters.ifEmpty { source!!.getFilterList() }
             val filtersJson = try {
@@ -631,7 +639,7 @@ import eu.kanade.tachiyomi.source.model.Filter as SourceModelFilter
     ) {
         appScope.launch {
             val query = state.value.toolbarQuery?.takeUnless {
-                it.isBlank() || it == GetRemoteManga.QUERY_POPULAR || it == GetRemoteManga.QUERY_LATEST
+                it.isBlank() || Listing.valueOf(it) !is Listing.Search
             }?.trim()
             val filterList = state.value.filters.ifEmpty { source!!.getFilterList() }
             val filtersJson = try {

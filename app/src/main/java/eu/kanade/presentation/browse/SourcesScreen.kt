@@ -63,6 +63,7 @@ fun SourcesScreen(
     onClickPin: (Source) -> Unit,
     onLongClickItem: (Source) -> Unit,
     // SY -->
+    showNewOnly: Boolean,
     onLongClickCategoryHeader: (Long) -> Unit = {},
     // SY <--
 ) {
@@ -115,6 +116,7 @@ fun SourcesScreen(
                             source = model.source,
                             // SY -->
                             showLatest = state.showLatest,
+                            showNewOnly = showNewOnly,
                             showPin = state.showPin,
                             // SY <--
                             onClickItem = onClickItem,
@@ -170,6 +172,7 @@ private fun SourceItem(
     source: Source,
     // SY -->
     showLatest: Boolean,
+    showNewOnly: Boolean,
     showPin: Boolean,
     // SY <--
     onClickItem: (Source, Listing) -> Unit,
@@ -194,6 +197,11 @@ private fun SourceItem(
                 }
             }
             // SY -->
+            if (source.supportsLatest && showNewOnly) {
+                TextButton(onClick = { onClickItem(source, Listing.NewOnly) }) {
+                    Text(text = stringResource(SYMR.strings.new_only))
+                }
+            }
             if (showPin) {
                 SourcePinButton(
                     isPinned = Pin.Pinned in source.pin,

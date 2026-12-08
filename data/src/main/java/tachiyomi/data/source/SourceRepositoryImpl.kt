@@ -11,10 +11,12 @@ import exh.source.EXH_SOURCE_ID
 import exh.source.MERGED_SOURCE_ID
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import tachiyomi.data.Database
 import tachiyomi.data.subscribeToList
 import tachiyomi.domain.manga.interactor.NetworkToLocalManga
+import tachiyomi.domain.manga.repository.MangaRepository
 import tachiyomi.domain.source.model.SourceWithCount
 import tachiyomi.domain.source.model.StubSource
 import tachiyomi.domain.source.repository.SourcePagingSource
@@ -29,6 +31,9 @@ class SourceRepositoryImpl(
     private val sourceManager: SourceManager,
     private val database: Database,
     private val networkToLocalManga: NetworkToLocalManga,
+    // SY -->
+    private val mangaRepository: MangaRepository,
+    // SY <--
 ) : SourceRepository {
 
     override fun getSources(): Flow<List<DomainSource>> {
@@ -108,6 +113,15 @@ class SourceRepositoryImpl(
         return SourceLatestPagingSource({ sourceManager.getOrStub(sourceId) }, networkToLocalManga)
     }
 
+    // SY -->
+    override fun getNewOnly(sourceId: Long): SourcePagingSource {
+        return NewOnlyPagingSource(
+            latest = getLatest(sourceId),
+            getFavorites = { mangaRepository.getFavoritesBySourceId(sourceId).first() },
+        )
+    }
+
+    // SY <--
     private fun mapSourceToDomainSource(source: Source): DomainSource = DomainSource(
         id = source.id,
         lang = source.lang,
