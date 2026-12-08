@@ -154,10 +154,12 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
     override fun onCreate() {
         super<Application>.onCreate()
         // SY -->
-        try {
-            FirebaseConfig.init(applicationContext)
-        } catch (e: Exception) {
-            e.printStackTrace()
+        if (BuildConfig.FIREBASE_ENABLED) {
+            try {
+                FirebaseConfig.init(applicationContext)
+            } catch (e: Exception) {
+                e.printStackTrace()
+            }
         }
         // SY <--
 
@@ -405,7 +407,7 @@ class App : Application(), DefaultLifecycleObserver, SingletonImageLoader.Factor
         }
 
         // Install Crashlytics in prod
-        if (!BuildConfig.DEBUG) {
+        if (BuildConfig.FIREBASE_ENABLED) {
             printers += CrashlyticsPrinter(LogLevel.ERROR)
         }
 

@@ -22,12 +22,21 @@ plugins {
     id("com.github.ben-manes.versions")
 }
 
-if (gradle.startParameter.taskRequests.toString().contains("Release")) {
+// SY -->
+val releaseFirebaseEnabled = gradle.startParameter.taskRequests.toString().contains("Release") && listOf(
+    "google-services.json",
+    "src/google-services.json",
+    "src/release/google-services.json",
+    "src/Release/google-services.json",
+).any { layout.projectDirectory.file(it).asFile.isFile }
+
+if (releaseFirebaseEnabled) {
     pluginManager.apply {
         apply(libs.plugins.google.services.get().pluginId)
         apply(libs.plugins.firebase.crashlytics.get().pluginId)
     }
 }
+// SY <--
 
 android {
     namespace = "eu.kanade.tachiyomi"
@@ -419,6 +428,11 @@ androidComponents {
         variant.buildConfigField("String", "COMMIT_COUNT", latestCommitCount.map { "\"$it\"" })
         variant.buildConfigField("String", "COMMIT_SHA", latestCommitSha.map { "\"$it\"" })
         variant.buildConfigField("String", "BUILD_TIME", buildTime.map { "\"$it\"" })
+
+        // SY -->
+        val firebaseEnabled = variant.buildType == "release" && releaseFirebaseEnabled
+        variant.buildConfigFields?.put("FIREBASE_ENABLED", BuildConfigField("boolean", firebaseEnabled, null))
+        // SY <--
 
         if (isUnstableBuild) {
             variant.outputs.forEach { output ->

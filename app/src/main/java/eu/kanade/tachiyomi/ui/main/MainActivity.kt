@@ -693,7 +693,7 @@ class MainActivity : BaseActivity() {
 
     // SY -->
     private fun addAnalytics() {
-        if (!BuildConfig.DEBUG && isPreviewBuildType) {
+        if (BuildConfig.FIREBASE_ENABLED && isPreviewBuildType) {
             Firebase.analytics.setUserProperty("preview_version", syDebugVersion)
         }
     }

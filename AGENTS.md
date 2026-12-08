@@ -177,9 +177,11 @@ class Baz { ... }
 
 **Exceptions.** `app/src/main/java/exh/Version.kt` is a build-system file and does not receive the marker.
 
-## Release builds (local gotcha)
+## Release builds
 
-`assembleRelease` applies the Google Services + Crashlytics plugins and **fails without `app/google-services.json`**, which is gitignored and not in the repo. `app/src/main/assets/client_secrets.json` (Google Drive OAuth) is also gitignored. Debug builds (`assembleDebug`) work without these files. Signed releases are built in CI from the `release` branch using secrets.
+Run `./gradlew :app:assembleRelease` (Windows: `.\gradlew.bat :app:assembleRelease`) for a personal release APK. With no `google-services.json`, the release builds with Firebase disabled. Outputs are under `app/build/outputs/apk/release` and need to be signed before installation. Use the existing signing key for updates.
+
+CI release builds from the `release` branch supply `app/google-services.json` to enable Google Services and Crashlytics. The separate `app/src/main/assets/client_secrets.json` is used for Google Drive OAuth. Both files are gitignored.
 
 ## Dependency injection (Metro)
 
