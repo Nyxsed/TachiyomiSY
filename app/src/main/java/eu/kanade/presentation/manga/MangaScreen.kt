@@ -73,6 +73,7 @@ import eu.kanade.tachiyomi.source.online.all.Pururin
 import eu.kanade.tachiyomi.source.online.english.EightMuses
 import eu.kanade.tachiyomi.source.online.english.HentaiNexus
 import eu.kanade.tachiyomi.source.online.english.NineHentai
+import eu.kanade.tachiyomi.ui.favourites.FavouritesKind
 import eu.kanade.tachiyomi.ui.manga.ChapterList
 import eu.kanade.tachiyomi.ui.manga.MangaViewModel
 import eu.kanade.tachiyomi.ui.manga.MergedMangaData
@@ -154,6 +155,7 @@ fun MangaScreen(
     starred: Boolean,
     favouriteTags: Set<String>,
     favouriteAuthors: Set<String>,
+    onAddFavouriteLabel: (FavouritesKind, String) -> Unit,
     onToggleStar: (() -> Unit)?,
     onMergeWithAnotherClicked: () -> Unit,
     onOpenPagePreview: (Int) -> Unit,
@@ -219,6 +221,7 @@ fun MangaScreen(
             starred = starred,
             favouriteTags = favouriteTags,
             favouriteAuthors = favouriteAuthors,
+            onAddFavouriteLabel = onAddFavouriteLabel,
             onToggleStar = onToggleStar,
             onMergeWithAnotherClicked = onMergeWithAnotherClicked,
             onOpenPagePreview = onOpenPagePreview,
@@ -271,6 +274,7 @@ fun MangaScreen(
             starred = starred,
             favouriteTags = favouriteTags,
             favouriteAuthors = favouriteAuthors,
+            onAddFavouriteLabel = onAddFavouriteLabel,
             onToggleStar = onToggleStar,
             onMergeWithAnotherClicked = onMergeWithAnotherClicked,
             onOpenPagePreview = onOpenPagePreview,
@@ -333,6 +337,7 @@ private fun MangaScreenSmallImpl(
     starred: Boolean,
     favouriteTags: Set<String>,
     favouriteAuthors: Set<String>,
+    onAddFavouriteLabel: (FavouritesKind, String) -> Unit,
     onToggleStar: (() -> Unit)?,
     onMergeWithAnotherClicked: () -> Unit,
     onOpenPagePreview: (Int) -> Unit,
@@ -475,7 +480,10 @@ private fun MangaScreenSmallImpl(
                         contentType = MangaScreenItem.INFO_BOX,
                     ) {
                         MangaInfoBox(
-                            /* SY --> */ favouriteAuthors = favouriteAuthors, /* SY <-- */
+                            // SY -->
+                            favouriteAuthors = favouriteAuthors,
+                            onAddFavouriteAuthor = { onAddFavouriteLabel(FavouritesKind.AUTHORS, it) },
+                            // SY <--
                             isTabletUi = false,
                             appBarPadding = topPadding,
                             manga = state.manga,
@@ -534,7 +542,10 @@ private fun MangaScreenSmallImpl(
                             defaultExpandState = state.isFromSource,
                             description = state.manga.description,
                             tagsProvider = { state.manga.genre },
-                            /* SY --> */ favouriteTags = favouriteTags, /* SY <-- */
+                            // SY -->
+                            favouriteTags = favouriteTags,
+                            onAddFavouriteTag = { onAddFavouriteLabel(FavouritesKind.TAGS, it) },
+                            // SY <--
                             notes = state.manga.notes,
                             onTagSearch = onTagSearch,
                             onCopyTagToClipboard = onCopyTagToClipboard,
@@ -656,6 +667,7 @@ fun MangaScreenLargeImpl(
     starred: Boolean,
     favouriteTags: Set<String>,
     favouriteAuthors: Set<String>,
+    onAddFavouriteLabel: (FavouritesKind, String) -> Unit,
     onToggleStar: (() -> Unit)?,
     onMergeWithAnotherClicked: () -> Unit,
     onOpenPagePreview: (Int) -> Unit,
@@ -788,7 +800,10 @@ fun MangaScreenLargeImpl(
                             .padding(bottom = contentPadding.calculateBottomPadding()),
                     ) {
                         MangaInfoBox(
-                            /* SY --> */ favouriteAuthors = favouriteAuthors, /* SY <-- */
+                            // SY -->
+                            favouriteAuthors = favouriteAuthors,
+                            onAddFavouriteAuthor = { onAddFavouriteLabel(FavouritesKind.AUTHORS, it) },
+                            // SY <--
                             isTabletUi = true,
                             appBarPadding = contentPadding.calculateTopPadding(),
                             manga = state.manga,
@@ -827,7 +842,10 @@ fun MangaScreenLargeImpl(
                             defaultExpandState = true,
                             description = state.manga.description,
                             tagsProvider = { state.manga.genre },
-                            /* SY --> */ favouriteTags = favouriteTags, /* SY <-- */
+                            // SY -->
+                            favouriteTags = favouriteTags,
+                            onAddFavouriteTag = { onAddFavouriteLabel(FavouritesKind.TAGS, it) },
+                            // SY <--
                             notes = state.manga.notes,
                             onTagSearch = onTagSearch,
                             onCopyTagToClipboard = onCopyTagToClipboard,

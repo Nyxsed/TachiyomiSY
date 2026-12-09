@@ -24,6 +24,7 @@ import mihon.icons.materialsymbols.automirroredrounded.ArrowRight
 import mihon.icons.materialsymbols.rounded.RadioButtonChecked
 import mihon.icons.materialsymbols.rounded.RadioButtonUnchecked
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.stringResource
 import androidx.compose.material3.DropdownMenu as ComposeDropdownMenu
 
@@ -120,6 +121,7 @@ fun TagActionsMenu(
     onGlobalSearch: () -> Unit,
     onCopy: () -> Unit,
     title: String? = null,
+    onAddToFavourites: (() -> Unit)? = null,
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -153,6 +155,15 @@ fun TagActionsMenu(
                 onCopy()
             },
         )
+        if (onAddToFavourites != null) {
+            DropdownMenuItem(
+                text = { Text(stringResource(SYMR.strings.favourites_add_manga)) },
+                onClick = {
+                    onDismissRequest()
+                    onAddToFavourites()
+                },
+            )
+        }
     }
 }
 // SY <--

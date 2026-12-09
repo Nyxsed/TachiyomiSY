@@ -98,7 +98,7 @@ value class SearchMetadataChips(
 @Composable
 fun NamespaceTags(
     tags: SearchMetadataChips,
-    onClick: (item: String) -> Unit,
+    onClick: (DisplayTag) -> Unit,
     favouriteTags: Set<String> = emptySet(),
 ) {
     fun DisplayTag.isFavourite() = search in favouriteTags ||
@@ -128,7 +128,7 @@ fun NamespaceTags(
                             modifier = Modifier.padding(vertical = 4.dp),
                             text = tag.text,
                             favourite = tag.isFavourite(),
-                            onClick = { onClick(tag.search) },
+                            onClick = { onClick(tag) },
                             border = borderDp?.let {
                                 SuggestionChipDefaults.suggestionChipBorder(borderWidth = it)
                             } ?: SuggestionChipDefaults.suggestionChipBorder(),

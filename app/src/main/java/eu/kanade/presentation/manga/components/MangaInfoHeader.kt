@@ -122,7 +122,9 @@ fun MangaInfoBox(
     appBarPadding: Dp,
     manga: Manga,
     /* SY --> */
-    favouriteAuthors: Set<String>, /* SY <-- */
+    favouriteAuthors: Set<String>,
+    onAddFavouriteAuthor: (String) -> Unit,
+    /* SY <-- */
     source: Source,
     sourceName: String,
     isStubSource: Boolean,
@@ -161,7 +163,10 @@ fun MangaInfoBox(
                 MangaAndSourceTitlesSmall(
                     appBarPadding = appBarPadding,
                     manga = manga,
-                    /* SY --> */ favouriteAuthors = favouriteAuthors, /* SY <-- */
+                    // SY -->
+                    favouriteAuthors = favouriteAuthors,
+                    onAddFavouriteAuthor = onAddFavouriteAuthor,
+                    // SY <--
                     source = source,
                     sourceName = sourceName,
                     isStubSource = isStubSource,
@@ -172,7 +177,10 @@ fun MangaInfoBox(
                 MangaAndSourceTitlesLarge(
                     appBarPadding = appBarPadding,
                     manga = manga,
-                    /* SY --> */ favouriteAuthors = favouriteAuthors, /* SY <-- */
+                    // SY -->
+                    favouriteAuthors = favouriteAuthors,
+                    onAddFavouriteAuthor = onAddFavouriteAuthor,
+                    // SY <--
                     source = source,
                     sourceName = sourceName,
                     isStubSource = isStubSource,
@@ -294,6 +302,7 @@ fun ExpandableMangaDescription(
     onEditNotes: () -> Unit,
     // SY -->
     favouriteTags: Set<String>,
+    onAddFavouriteTag: (String) -> Unit,
     searchMetadataChips: SearchMetadataChips?,
     doSearch: (query: String, global: Boolean) -> Unit,
     hideEmptyDescription: Boolean = false,
@@ -338,16 +347,18 @@ fun ExpandableMangaDescription(
                     .animateContentSize(animationSpec = spring())
                     .fillMaxWidth(),
             ) {
-                var showMenu by remember { mutableStateOf(false) }
-                var tagSelected by remember { mutableStateOf("") }
                 // SY -->
-                TagActionsMenu(
-                    expanded = showMenu,
-                    onDismissRequest = { showMenu = false },
-                    onSearch = { onTagSearch(tagSelected) },
-                    onGlobalSearch = { doSearch(tagSelected, true) },
-                    onCopy = { onCopyTagToClipboard(tagSelected) },
-                )
+                var selectedTag by remember { mutableStateOf<Pair<String, String>?>(null) }
+                selectedTag?.let { (query, label) ->
+                    TagActionsMenu(
+                        expanded = true,
+                        onDismissRequest = { selectedTag = null },
+                        onSearch = { onTagSearch(query) },
+                        onGlobalSearch = { doSearch(query, true) },
+                        onCopy = { onCopyTagToClipboard(query) },
+                        onAddToFavourites = { onAddFavouriteTag(label) }.takeUnless { label in favouriteTags },
+                    )
+                }
                 // SY <--
                 if (expanded) {
                     // SY -->
@@ -355,9 +366,14 @@ fun ExpandableMangaDescription(
                         NamespaceTags(
                             tags = searchMetadataChips,
                             favouriteTags = favouriteTags,
-                            onClick = {
-                                tagSelected = it
-                                showMenu = true
+                            onClick = { tag ->
+                                val namespace = tag.namespace
+                                val canonical = if (namespace.isNullOrEmpty()) tag.text else "$namespace: ${tag.text}"
+                                val label = tags.firstOrNull {
+                                    it.trim() == canonical || it.trim() == tag.search ||
+                                        (!namespace.isNullOrEmpty() && it.trim() == "$namespace:${tag.text}")
+                                }?.trim() ?: canonical
+                                selectedTag = tag.search to label
                             },
                         )
                     } else {
@@ -372,8 +388,7 @@ fun ExpandableMangaDescription(
                                     text = it,
                                     favourite = it.trim() in favouriteTags,
                                     onClick = {
-                                        tagSelected = it
-                                        showMenu = true
+                                        /* SY --> */ selectedTag = it to it.trim() /* SY <-- */
                                     },
                                 )
                             }
@@ -390,8 +405,7 @@ fun ExpandableMangaDescription(
                                 text = it,
                                 /* SY --> */ favourite = it.trim() in favouriteTags, /* SY <-- */
                                 onClick = {
-                                    tagSelected = it
-                                    showMenu = true
+                                    /* SY --> */ selectedTag = it to it.trim() /* SY <-- */
                                 },
                             )
                         }
@@ -407,7 +421,9 @@ private fun MangaAndSourceTitlesLarge(
     appBarPadding: Dp,
     manga: Manga,
     /* SY --> */
-    favouriteAuthors: Set<String>, /* SY <-- */
+    favouriteAuthors: Set<String>,
+    onAddFavouriteAuthor: (String) -> Unit,
+    /* SY <-- */
     source: Source,
     sourceName: String,
     isStubSource: Boolean,
@@ -433,7 +449,10 @@ private fun MangaAndSourceTitlesLarge(
         MangaContentInfo(
             title = manga.title,
             author = manga.author,
-            /* SY --> */ favouriteAuthors = favouriteAuthors, /* SY <-- */
+            // SY -->
+            favouriteAuthors = favouriteAuthors,
+            onAddFavouriteAuthor = onAddFavouriteAuthor,
+            // SY <--
             artist = manga.artist,
             status = manga.status,
             source = source,
@@ -450,7 +469,9 @@ private fun MangaAndSourceTitlesSmall(
     appBarPadding: Dp,
     manga: Manga,
     /* SY --> */
-    favouriteAuthors: Set<String>, /* SY <-- */
+    favouriteAuthors: Set<String>,
+    onAddFavouriteAuthor: (String) -> Unit,
+    /* SY <-- */
     source: Source,
     sourceName: String,
     isStubSource: Boolean,
@@ -481,7 +502,10 @@ private fun MangaAndSourceTitlesSmall(
             MangaContentInfo(
                 title = manga.title,
                 author = manga.author,
-                /* SY --> */ favouriteAuthors = favouriteAuthors, /* SY <-- */
+                // SY -->
+                favouriteAuthors = favouriteAuthors,
+                onAddFavouriteAuthor = onAddFavouriteAuthor,
+                // SY <--
                 artist = manga.artist,
                 status = manga.status,
                 source = source,
@@ -498,7 +522,9 @@ private fun ColumnScope.MangaContentInfo(
     title: String,
     author: String?,
     /* SY --> */
-    favouriteAuthors: Set<String>, /* SY <-- */
+    favouriteAuthors: Set<String>,
+    onAddFavouriteAuthor: (String) -> Unit,
+    /* SY <-- */
     artist: String?,
     status: Long,
     source: Source,
@@ -528,15 +554,15 @@ private fun ColumnScope.MangaContentInfo(
     Spacer(modifier = Modifier.height(2.dp))
 
     // SY -->
-    val authors = LibraryGroup.authorNames(author)
-    val authorText = author?.takeIf { it.isNotBlank() } ?: stringResource(MR.strings.unknown_author)
+    val authors = LibraryGroup.authorNames(author).sortedByDescending { it in favouriteAuthors }
+    var selectedAuthor by remember(author) { mutableStateOf<String?>(null) }
     val gold = favouritesGold()
+    val unknownAuthor = stringResource(MR.strings.unknown_author)
     val styledAuthor = buildAnnotatedString {
-        if (authors.none { it in favouriteAuthors }) {
-            append(authorText)
-        } else {
-            authors.sortedByDescending { it in favouriteAuthors }.forEachIndexed { index, name ->
-                if (index != 0) append(", ")
+        if (authors.isEmpty()) append(unknownAuthor)
+        authors.forEachIndexed { index, name ->
+            if (index != 0) append(", ")
+            withLink(LinkAnnotation.Clickable(tag = name, linkInteractionListener = { selectedAuthor = name })) {
                 if (name in favouriteAuthors) withStyle(SpanStyle(color = gold)) { append(name) } else append(name)
             }
         }
@@ -553,23 +579,25 @@ private fun ColumnScope.MangaContentInfo(
             contentDescription = null,
             modifier = Modifier.size(16.dp),
         )
-        Text(
-            text = /* SY --> */ styledAuthor, /* SY <-- */
-            style = MaterialTheme.typography.titleSmall,
-            modifier = Modifier
-                .clickableNoIndication(
-                    onLongClick = {
-                        if (!author.isNullOrBlank()) {
-                            context.copyToClipboard(
-                                author,
-                                author,
-                            )
-                        }
-                    },
-                    onClick = { if (!author.isNullOrBlank()) doSearch(author, true) },
-                ),
-            textAlign = textAlign,
-        )
+        // SY -->
+        Box {
+            Text(
+                text = styledAuthor,
+                style = MaterialTheme.typography.titleSmall,
+                textAlign = textAlign,
+            )
+            selectedAuthor?.let { name ->
+                TagActionsMenu(
+                    expanded = true,
+                    onDismissRequest = { selectedAuthor = null },
+                    onSearch = { doSearch(name, false) },
+                    onGlobalSearch = { doSearch(name, true) },
+                    onCopy = { context.copyToClipboard(name, name) },
+                    onAddToFavourites = { onAddFavouriteAuthor(name) }.takeUnless { name in favouriteAuthors },
+                )
+            }
+        }
+        // SY <--
     }
 
     if (!artist.isNullOrBlank() && author != artist) {

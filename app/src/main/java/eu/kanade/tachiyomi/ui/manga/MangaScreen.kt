@@ -38,6 +38,7 @@ import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.isLocalOrStub
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.ui.browse.source.browse.BrowseSearchEvent
+import eu.kanade.tachiyomi.ui.favourites.FavouritesKind
 import eu.kanade.tachiyomi.ui.home.TabEvent
 import eu.kanade.tachiyomi.ui.manga.merged.EditMergedSettingsDialog
 import eu.kanade.tachiyomi.ui.manga.merged.EditMergedSettingsViewModel
@@ -134,10 +135,10 @@ fun MangaScreen(
     val favouriteLabels by remember(favouritesRepository) { favouritesRepository.observeLabels() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val favouriteTags = remember(favouriteLabels) {
-        favouriteLabels.filter { it.kind == "tag" }.mapTo(mutableSetOf()) { it.name }
+        favouriteLabels.filter { it.kind == FavouritesKind.TAGS.key }.mapTo(mutableSetOf()) { it.name }
     }
     val favouriteAuthors = remember(favouriteLabels) {
-        favouriteLabels.filter { it.kind == "author" }.mapTo(mutableSetOf()) { it.name }
+        favouriteLabels.filter { it.kind == FavouritesKind.AUTHORS.key }.mapTo(mutableSetOf()) { it.name }
     }
     val onToggleStar: (() -> Unit)? = if (currentManga.favorite) {
         {
@@ -267,6 +268,11 @@ fun MangaScreen(
         starred = starred == true,
         favouriteTags = favouriteTags,
         favouriteAuthors = favouriteAuthors,
+        onAddFavouriteLabel = { kind, name ->
+            context.appGraph.appScope.launch(Dispatchers.IO) {
+                favouritesRepository.addLabels(kind.key, listOf(name))
+            }
+        },
         onToggleStar = onToggleStar,
         onMergeWithAnotherClicked = {
             mergeWithAnother(scope, navigator, context, successState.manga, smartSearchConfig, viewModel::smartSearchMerge)
@@ -505,6 +511,11 @@ private fun performSearch(
             val sourceId = (navigator.previous as SourceFeedRoute).sourceId
             navigator.pop()
             navigator.replace(BrowseSourceRoute(sourceId, query))
+        }
+        else -> {
+            if (navigator.popTo { it is HomeRoute }) {
+                resultEventBus.sendResult<TabEvent>(TabEvent.Library(query = query))
+            }
         }
         // SY <--
     }
