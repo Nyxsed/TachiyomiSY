@@ -4,10 +4,12 @@ import dev.zacsweers.metro.Assisted
 import dev.zacsweers.metro.AssistedFactory
 import dev.zacsweers.metro.AssistedInject
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
+import eu.kanade.tachiyomi.data.backup.models.BackupTagCategoryRule
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.model.NewCategory
 import tachiyomi.domain.category.model.SyncedCategory
 import tachiyomi.domain.category.repository.CategoryRepository
+import tachiyomi.domain.library.model.TagCategoryRule
 import tachiyomi.domain.library.service.LibraryPreferences
 
 @AssistedInject
@@ -26,7 +28,12 @@ class CategoriesRestorer(
     }
     // SY <--
 
-    suspend operator fun invoke(backupCategories: List<BackupCategory>) {
+    suspend operator fun invoke(
+        backupCategories: List<BackupCategory>,
+        // SY -->
+        tagCategoryRules: List<BackupTagCategoryRule>,
+        // SY <--
+    ) {
         if (backupCategories.isEmpty()) return
 
         val dbCategories = getCategories.await()
@@ -62,5 +69,30 @@ class CategoriesRestorer(
             newCategories.mapTo(this) { it.flags }
         }
         libraryPreferences.categorizedDisplaySettings.set(flags.size > 1)
+        // SY -->
+        if (tagCategoryRules.isNotEmpty()) restoreTagCategoryRules(tagCategoryRules)
+        // SY <--
     }
+
+    // SY -->
+    private suspend fun restoreTagCategoryRules(backupRules: List<BackupTagCategoryRule>) {
+        val categories = getCategories.await().associateBy { if (it.isSystemCategory) null else it.name }
+        backupRules.groupBy { it.sourceCategoryName }.forEach { (sourceName, rules) ->
+            val source = categories[sourceName] ?: return@forEach
+            val restoredRules = buildMap {
+                rules.forEach { rule ->
+                    val destination = categories[rule.destinationCategoryName]
+                    val tag = rule.tag.trim().lowercase()
+                    if (destination != null && destination.id != source.id && tag.isNotEmpty()) {
+                        put(tag, TagCategoryRule(destination.id, destination.uid, rule.isPriority))
+                    }
+                }
+            }
+            if (restoredRules.isNotEmpty()) {
+                val preference = libraryPreferences.tagCategoryRules(source)
+                preference.set(preference.get() + restoredRules)
+            }
+        }
+    }
+    // SY <--
 }

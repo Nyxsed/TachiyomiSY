@@ -16,6 +16,7 @@ import eu.kanade.tachiyomi.data.backup.models.BackupSavedSearch
 import eu.kanade.tachiyomi.data.backup.models.BackupSource
 import eu.kanade.tachiyomi.data.backup.models.BackupSourceCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupSourcePreferences
+import eu.kanade.tachiyomi.data.backup.models.BackupTagCategoryRule
 import eu.kanade.tachiyomi.data.backup.restore.restorers.CategoriesRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.ExtensionStoreRestorer
 import eu.kanade.tachiyomi.data.backup.restore.restorers.FeedRestorer
@@ -155,7 +156,7 @@ class BackupRestorer(
 
         coroutineScope {
             val restoreCategoriesJob = if (options.categories) {
-                restoreCategories(backup.backupCategories)
+                restoreCategories(backup.backupCategories, /* SY --> */ backup.backupTagCategoryRules /* SY <-- */)
             } else {
                 null
             }
@@ -208,9 +209,14 @@ class BackupRestorer(
             .forEach { stubSourceRepository.upsertStubSource(it.sourceId, lang = "", name = it.name) }
     }
 
-    private fun CoroutineScope.restoreCategories(backupCategories: List<BackupCategory>) = launch {
+    private fun CoroutineScope.restoreCategories(
+        backupCategories: List<BackupCategory>,
+        // SY -->
+        tagCategoryRules: List<BackupTagCategoryRule>,
+        // SY <--
+    ) = launch {
         ensureActive()
-        categoriesRestorer(backupCategories)
+        categoriesRestorer(backupCategories, /* SY --> */ tagCategoryRules /* SY <-- */)
 
         val progress = restoreProgress.incrementAndFetch()
         notifier.showRestoreProgress(

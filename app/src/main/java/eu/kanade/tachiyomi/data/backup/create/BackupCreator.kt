@@ -123,10 +123,17 @@ class BackupCreator(
                         writer.writeEntry(manga)
                         sourceIds += manga.source
                     }
+                    // SY -->
+                    val (categories, tagCategoryRules) = if (options.categories) {
+                        categoriesBackupCreator.createWithTagCategoryRules()
+                    } else {
+                        emptyList<BackupCategory>() to emptyList()
+                    }
+                    // SY <--
                     writer.writeMetadata(
                         Backup(
                             backupManga = emptyList(),
-                            backupCategories = backupCategories(options),
+                            backupCategories = /* SY --> */ categories /* SY <-- */,
                             backupSources = backupSources(sourceIds),
                             backupPreferences = backupAppPreferences(options),
                             backupExtensionStores = backupExtensionStores(options),
@@ -135,6 +142,7 @@ class BackupCreator(
                             backupSavedSearches = backupSavedSearches(options),
                             backupFeeds = backupFeeds(options),
                             backupSourceCategories = backupSourceCategories(options),
+                            backupTagCategoryRules = tagCategoryRules,
                             backupFavourites = if (options.libraryEntries) {
                                 BackupFavourites.fromSnapshot(favouritesRepository.snapshot())
                             } else {
