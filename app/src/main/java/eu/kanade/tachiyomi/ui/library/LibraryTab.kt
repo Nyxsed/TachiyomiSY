@@ -395,13 +395,13 @@ fun LibraryTab(
         }
         // SY -->
         is LibraryViewModel.Dialog.OrganizeByTag -> {
-            val sourceEntries = remember(state.libraryData.favorites, dialog.source.id) {
-                state.libraryData.favorites.map { it.libraryManga }.filter { dialog.source.id in it.categories }
+            val libraryEntries = remember(state.libraryData.unfilteredFavorites) {
+                state.libraryData.unfilteredFavorites.map { it.libraryManga }
             }
             OrganizeByTagDialog(
                 source = dialog.source,
                 categories = state.libraryData.categories,
-                entries = sourceEntries,
+                libraryEntries = libraryEntries,
                 savedRules = dialog.savedRules,
                 onDismissRequest = onDismissRequest,
                 onSaveRules = { viewModel.saveTagCategoryRules(dialog.source, it) },

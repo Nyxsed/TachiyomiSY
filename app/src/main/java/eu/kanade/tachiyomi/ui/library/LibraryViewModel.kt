@@ -281,6 +281,7 @@ class LibraryViewModel(
             tracksMap = tracksMap,
             loggedInTrackerIds = trackingFilters.keys,
             // SY -->
+            unfilteredFavorites = favorites,
             groupType = groupType,
             sortingMode = sortingMode,
             randomSortSeed = randomSortSeed,
@@ -1486,6 +1487,7 @@ class LibraryViewModel(
         val groupType: Int = LibraryGroup.BY_DEFAULT,
         val sortingMode: LibrarySort = LibrarySort.default,
         val randomSortSeed: Int = 0,
+        val unfilteredFavorites: List<LibraryItem> = emptyList(),
         val collectionMangaIds: Set<Long> = emptySet(),
         // SY <--
     ) {

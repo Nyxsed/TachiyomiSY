@@ -704,10 +704,13 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="humanize_fallback">moments ago</string>
     <string name="library_organize_by_tag">Organize by tag</string>
     <string name="library_organize_by_tag_destination">Set category</string>
+    <string name="library_organize_by_tag_current_tab">Current tab</string>
+    <string name="library_organize_by_tag_entire_library">Entire library</string>
     <string name="library_organize_by_tag_search">Find a tag</string>
     <string name="library_organize_by_tag_keep">No destination</string>
     <string name="library_organize_by_tag_no_categories">Create a destination category to organize this tab.</string>
     <string name="library_organize_by_tag_no_tags">No tagged entries in this category.</string>
+    <string name="library_organize_by_tag_no_library_tags">No tagged entries in the library.</string>
     <string name="library_organize_by_tag_no_matches">No tags match your search.</string>
     <string name="library_organize_by_tag_count">%1$d to move</string>
     <string name="library_organize_by_tag_moved">Entries moved: %1$d</string>

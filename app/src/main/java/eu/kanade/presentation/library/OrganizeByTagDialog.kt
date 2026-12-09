@@ -22,6 +22,9 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -60,7 +63,7 @@ import tachiyomi.presentation.core.i18n.stringResource
 fun OrganizeByTagDialog(
     source: Category,
     categories: List<Category>,
-    entries: List<LibraryManga>,
+    libraryEntries: List<LibraryManga>,
     savedRules: Map<String, TagCategoryRule>,
     onDismissRequest: () -> Unit,
     onSaveRules: (Map<String, TagCategoryRule>) -> Unit,
@@ -78,21 +81,26 @@ fun OrganizeByTagDialog(
         ),
     ) { mutableStateOf(savedRules) }
     var query by rememberSaveable(source.id) { mutableStateOf("") }
+    var showAllTags by rememberSaveable(source.id) { mutableStateOf(false) }
     var applying by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val targets = remember(categories, source.id) {
         categories.filter { !it.isSystemCategory && it.id != source.id }
     }
-    val tags = remember(entries, rules.keys) {
-        val entryTags = entries.flatMap { it.manga.genre.orEmpty() }.map(String::trim)
+    val sourceEntries = remember(libraryEntries, source.id) {
+        libraryEntries.filter { source.id in it.categories }
+    }
+    val tagEntries = if (showAllTags) libraryEntries else sourceEntries
+    val tags = remember(tagEntries, rules.keys) {
+        val entryTags = tagEntries.flatMap { it.manga.genre.orEmpty() }.map(String::trim)
         (entryTags + rules.keys).filter(String::isNotEmpty)
             .distinctBy(String::lowercase)
             .sortedWith(compareBy<String> { it.lowercase() !in rules }.then(String.CASE_INSENSITIVE_ORDER))
     }
     val visibleTags = remember(tags, query) { tags.filter { it.contains(query.trim(), ignoreCase = true) } }
-    val moves = remember(entries, targets, rules) {
+    val moves = remember(sourceEntries, targets, rules) {
         val targetUids = targets.associate { it.id to it.uid }
-        entries.mapNotNull { entry ->
+        sourceEntries.mapNotNull { entry ->
             val matches = entry.manga.genre.orEmpty().mapNotNull { genre ->
                 rules[genre.trim().lowercase()]?.takeIf { targetUids[it.categoryId] == it.categoryUid }
             }
@@ -114,6 +122,26 @@ fun OrganizeByTagDialog(
                     subtitle = if (source.isSystemCategory) stringResource(MR.strings.label_default) else source.name,
                     navigateUp = onDismissRequest.takeUnless { applying },
                 )
+                SingleChoiceSegmentedButtonRow(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                ) {
+                    SegmentedButton(
+                        selected = !showAllTags,
+                        onClick = { showAllTags = false },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        enabled = !applying,
+                    ) {
+                        Text(stringResource(SYMR.strings.library_organize_by_tag_current_tab))
+                    }
+                    SegmentedButton(
+                        selected = showAllTags,
+                        onClick = { showAllTags = true },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        enabled = !applying,
+                    ) {
+                        Text(stringResource(SYMR.strings.library_organize_by_tag_entire_library))
+                    }
+                }
                 OutlinedTextField(
                     value = query,
                     onValueChange = { query = it },
@@ -128,7 +156,12 @@ fun OrganizeByTagDialog(
                     if (targets.isEmpty()) {
                         item { Text(stringResource(SYMR.strings.library_organize_by_tag_no_categories)) }
                     } else if (tags.isEmpty()) {
-                        item { Text(stringResource(SYMR.strings.library_organize_by_tag_no_tags)) }
+                        val message = if (showAllTags) {
+                            SYMR.strings.library_organize_by_tag_no_library_tags
+                        } else {
+                            SYMR.strings.library_organize_by_tag_no_tags
+                        }
+                        item { Text(stringResource(message)) }
                     } else if (visibleTags.isEmpty()) {
                         item { Text(stringResource(SYMR.strings.library_organize_by_tag_no_matches)) }
                     }
