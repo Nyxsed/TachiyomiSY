@@ -10,30 +10,27 @@ import tachiyomi.domain.source.repository.SourcePagingSource
  * SY-specific file
  */
 internal class NewOnlyPagingSource(
-    private val latest: SourcePagingSource,
+    private val createLatest: () -> SourcePagingSource,
     private val getFavorites: suspend () -> List<Manga>,
 ) : SourcePagingSource() {
-    private var favoriteUrls = emptySet<String>()
-    private var cutoff: SourceMangaId? = null
+    private var unfilteredLatest: SourcePagingSource? = null
 
     override fun getRefreshKey(state: PagingState<Long, Pair<Manga, RaisedSearchMetadata?>>): Long? = null
 
     override suspend fun load(params: LoadParams<Long>): LoadResult<Long, Pair<Manga, RaisedSearchMetadata?>> {
         return try {
-            if (params is LoadParams.Refresh) {
-                favoriteUrls = getFavorites().mapTo(mutableSetOf()) { it.url }
-                val favoriteIds = favoriteUrls.mapNotNull(SourceMangaId::fromUrl)
-                val formats = favoriteIds.map { it.format }.distinct()
-                cutoff = favoriteIds.takeIf { it.size == favoriteUrls.size && formats.size == 1 }
-                    ?.maxBy { it.value }
+            if (params !is LoadParams.Refresh) {
+                return checkNotNull(unfilteredLatest).load(params)
             }
 
-            val page = latest.load(params)
-            if (page is LoadResult.Page && favoriteUrls.isNotEmpty()) {
-                filter(page)
-            } else {
-                page
+            val favoriteUrls = getFavorites().mapTo(mutableSetOf()) { it.url }
+            val latest = createLatest()
+            if (favoriteUrls.isEmpty()) {
+                unfilteredLatest = latest
+                return latest.load(params)
             }
+
+            loadNewManga(latest, params, favoriteUrls)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -41,19 +38,45 @@ internal class NewOnlyPagingSource(
         }
     }
 
-    private fun filter(
-        page: LoadResult.Page<Long, Pair<Manga, RaisedSearchMetadata?>>,
-    ): LoadResult.Page<Long, Pair<Manga, RaisedSearchMetadata?>> {
-        val threshold = cutoff
-        if (threshold != null) {
-            val matches = page.data.filter { (manga, _) ->
-                val id = SourceMangaId.fromUrl(manga.url)
-                id != null && id.format == threshold.format && id.value > threshold.value
+    private suspend fun loadNewManga(
+        latest: SourcePagingSource,
+        refresh: LoadParams.Refresh<Long>,
+        favoriteUrls: Set<String>,
+    ): LoadResult<Long, Pair<Manga, RaisedSearchMetadata?>> {
+        val favoriteIds = favoriteUrls.mapNotNull(SourceMangaId::fromUrl)
+        val formats = favoriteIds.map { it.format }.distinct()
+        val threshold = favoriteIds.takeIf { it.size == favoriteUrls.size && formats.size == 1 }
+            ?.maxBy { it.value }
+        val matches = mutableListOf<Pair<Manga, RaisedSearchMetadata?>>()
+        val requestedKeys = hashSetOf(refresh.key ?: 1L)
+        var request: LoadParams<Long> = refresh
+
+        while (true) {
+            when (val page = latest.load(request)) {
+                is LoadResult.Page -> {
+                    val beforeFavorite = page.data.takeWhile { (manga, _) -> manga.url !in favoriteUrls }
+                    matches += beforeFavorite.filter { (manga, _) ->
+                        threshold == null || isAboveThreshold(manga, threshold)
+                    }
+                    val nextKey = page.nextKey
+                    if (beforeFavorite.size < page.data.size || nextKey == null) break
+                    check(requestedKeys.add(nextKey)) { "Latest repeated a page key: $nextKey" }
+                    request = LoadParams.Append(nextKey, refresh.loadSize, refresh.placeholdersEnabled)
+                }
+                is LoadResult.Error -> {
+                    if (page.throwable is NoResultsException) break
+                    return page
+                }
+                is LoadResult.Invalid -> return page
             }
-            return page.copy(data = matches)
         }
 
-        val boundary = page.data.indexOfFirst { (manga, _) -> manga.url in favoriteUrls }
-        return if (boundary < 0) page else page.copy(data = page.data.take(boundary), nextKey = null)
+        // The oldest match is known once Latest reaches the library.
+        return LoadResult.Page(data = matches.asReversed(), prevKey = null, nextKey = null)
+    }
+
+    private fun isAboveThreshold(manga: Manga, threshold: SourceMangaId): Boolean {
+        val id = SourceMangaId.fromUrl(manga.url)
+        return id != null && id.format == threshold.format && id.value > threshold.value
     }
 }

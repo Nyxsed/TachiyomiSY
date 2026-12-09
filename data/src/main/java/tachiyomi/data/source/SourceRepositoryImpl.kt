@@ -116,7 +116,7 @@ class SourceRepositoryImpl(
     // SY -->
     override fun getNewOnly(sourceId: Long): SourcePagingSource {
         return NewOnlyPagingSource(
-            latest = getLatest(sourceId),
+            createLatest = { getLatest(sourceId) },
             getFavorites = { mangaRepository.getFavoritesBySourceId(sourceId).first() },
         )
     }
