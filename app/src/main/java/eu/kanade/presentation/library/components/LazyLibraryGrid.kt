@@ -30,9 +30,9 @@ internal fun LazyLibraryGrid(
 
 internal fun LazyGridScope.globalSearchItem(
     searchQuery: String?,
-    onGlobalSearchClicked: () -> Unit,
+    onGlobalSearchClicked: /* SY --> */ (() -> Unit)? /* SY <-- */,
 ) {
-    if (!searchQuery.isNullOrEmpty()) {
+    if (!searchQuery.isNullOrEmpty() /* SY --> */ && onGlobalSearchClicked != null /* SY <-- */) {
         item(
             span = { GridItemSpan(maxLineSpan) },
             contentType = { "library_global_search_item" },

@@ -27,6 +27,7 @@ import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -45,6 +46,7 @@ import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.ui.browse.BrowseShowExtensionsEvent
 import eu.kanade.tachiyomi.ui.browse.BrowseTab
 import eu.kanade.tachiyomi.ui.browse.FeedRefreshEvent
+import eu.kanade.tachiyomi.ui.favourites.FavouritesTab
 import eu.kanade.tachiyomi.ui.history.HistoryTab
 import eu.kanade.tachiyomi.ui.library.LibrarySearchEvent
 import eu.kanade.tachiyomi.ui.library.LibraryTab
@@ -60,10 +62,14 @@ import mihon.core.navigation.MangaRoute
 import mihon.core.navigation.Navigator
 import mihon.core.navigation.NavigatorDisplay
 import mihon.core.navigation.rememberNavigator
+import mihon.icons.sy.materialsymbols.SYMaterialSymbols
+import mihon.icons.sy.materialsymbols.rounded.Star
+import mihon.icons.sy.materialsymbols.roundedfilled.Star
 import mihon.presentation.core.util.isTabletUi
 import soup.compose.material.motion.animation.materialFadeThroughIn
 import soup.compose.material.motion.animation.materialFadeThroughOut
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 
@@ -124,6 +130,20 @@ sealed interface TopLevelRoute : NavKey {
             )
         }
     }
+
+    // SY -->
+    @Serializable
+    data object Favourites : TopLevelRoute {
+        @Composable
+        override fun options(isSelected: Boolean): TabOptions {
+            val icon = if (isSelected) SYMaterialSymbols.RoundedFilled.Star else SYMaterialSymbols.Rounded.Star
+            return TabOptions(
+                title = stringResource(SYMR.strings.favourites),
+                icon = rememberVectorPainter(icon),
+            )
+        }
+    }
+    // SY <--
 
     @Serializable
     data object More : TopLevelRoute {
@@ -220,6 +240,12 @@ fun HomeScreen() {
                 entry<TopLevelRoute.Browse> {
                     BrowseTab()
                 }
+
+                // SY -->
+                entry<TopLevelRoute.Favourites> {
+                    FavouritesTab()
+                }
+                // SY <--
 
                 entry<TopLevelRoute.More> {
                     MoreTab()
@@ -394,5 +420,6 @@ private val TABS: List<TopLevelRoute> = listOf(
     TopLevelRoute.Updates,
     TopLevelRoute.History,
     TopLevelRoute.Browse,
+    /* SY --> */ TopLevelRoute.Favourites, /* SY <-- */
     TopLevelRoute.More,
 )

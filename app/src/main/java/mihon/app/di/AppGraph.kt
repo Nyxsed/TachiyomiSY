@@ -63,6 +63,7 @@ import mihon.domain.extension.interactor.GetExtensionStoreCountAsFlow
 import mihon.domain.extension.repository.ExtensionStoreRepository
 import nl.adaptivity.xmlutil.serialization.XML
 import tachiyomi.core.common.preference.PreferenceStore
+import tachiyomi.data.manga.FavouritesRepository
 import tachiyomi.domain.backup.service.BackupPreferences
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.ResetCategoryFlags
@@ -122,6 +123,11 @@ interface AppGraph : ViewModelGraph {
     val uiPreferences: UiPreferences
     val readerPreferences: ReaderPreferences
     val networkPreferences: NetworkPreferences
+
+    // SY -->
+    val favouritesRepository: FavouritesRepository
+
+    // SY <--
     val libraryPreferences: LibraryPreferences
     val sourcePreferences: SourcePreferences
     val trackPreferences: TrackPreferences

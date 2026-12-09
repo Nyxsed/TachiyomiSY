@@ -22,14 +22,14 @@ internal fun LibraryList(
     onLongClick: (LibraryManga) -> Unit,
     onClickContinueReading: ((LibraryManga) -> Unit)?,
     searchQuery: String?,
-    onGlobalSearchClicked: () -> Unit,
+    onGlobalSearchClicked: /* SY --> */ (() -> Unit)? /* SY <-- */,
 ) {
     FastScrollLazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = contentPadding + PaddingValues(vertical = 8.dp),
     ) {
         item {
-            if (!searchQuery.isNullOrEmpty()) {
+            if (!searchQuery.isNullOrEmpty() /* SY --> */ && onGlobalSearchClicked != null /* SY <-- */) {
                 GlobalSearchItem(
                     modifier = Modifier.fillMaxWidth(),
                     searchQuery = searchQuery,
@@ -52,15 +52,22 @@ internal fun LibraryList(
                     isMangaFavorite = manga.favorite,
                     /* SY --> */ ogUrl /* SY <-- */ = manga.thumbnailUrl,
                     lastModified = manga.coverLastModified,
+                    /* SY --> */ cacheOnly = libraryItem.cacheCoverOnly, /* SY <-- */
                 ),
                 badge = {
                     DownloadsBadge(count = libraryItem.badges.downloadCount)
                     UnreadBadge(count = libraryItem.badges.unreadCount)
+                    /* SY --> */ ReadingVisitsBadge(libraryItem) /* SY <-- */
+                },
+                // SY -->
+                coverBadgeEnd = {
+                    FavouriteBadge(libraryItem.starred)
                     LanguageBadge(
                         isLocal = libraryItem.badges.isLocal,
                         sourceLanguage = libraryItem.badges.sourceLanguage,
                     )
                 },
+                // SY <--
                 onLongClick = { onLongClick(libraryItem.libraryManga) },
                 onClick = { onClick(libraryItem.libraryManga) },
                 onClickContinueReading = if (onClickContinueReading != null && libraryItem.unreadCount > 0) {

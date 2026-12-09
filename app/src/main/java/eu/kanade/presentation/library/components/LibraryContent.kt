@@ -40,7 +40,7 @@ fun LibraryContent(
     onToggleSelection: (Category, LibraryManga) -> Unit,
     onToggleRangeSelection: (Category, LibraryManga) -> Unit,
     onRefresh: suspend () -> Boolean,
-    onGlobalSearchClicked: () -> Unit,
+    onGlobalSearchClicked: /* SY --> */ (() -> Unit)? /* SY <-- */,
     getItemCountForCategory: (Category) -> Int?,
     getDisplayMode: (Int) -> PreferenceMutableState<LibraryDisplayMode>,
     getColumnsForOrientation: (Boolean) -> PreferenceMutableState<Int>,

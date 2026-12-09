@@ -9,10 +9,12 @@ import androidx.compose.ui.util.fastMap
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import dev.zacsweers.metro.AppScope
+import dev.zacsweers.metro.Assisted
+import dev.zacsweers.metro.AssistedFactory
+import dev.zacsweers.metro.AssistedInject
 import dev.zacsweers.metro.ContributesIntoMap
-import dev.zacsweers.metro.Inject
-import dev.zacsweers.metro.binding
-import dev.zacsweers.metrox.viewmodel.ViewModelKey
+import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactory
+import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.core.preference.PreferenceMutableState
 import eu.kanade.core.preference.asState
 import eu.kanade.core.util.fastFilterNot
@@ -32,6 +34,8 @@ import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.source.model.SManga
 import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.all.MergedSource
+import eu.kanade.tachiyomi.ui.favourites.FavouritesData
+import eu.kanade.tachiyomi.ui.favourites.FavouritesTitlesRoute
 import eu.kanade.tachiyomi.util.chapter.getNextUnread
 import eu.kanade.tachiyomi.util.removeCovers
 import exh.favorites.FavoritesSyncHelper
@@ -87,6 +91,7 @@ import tachiyomi.core.common.util.lang.SubscriberGate
 import tachiyomi.core.common.util.lang.compareToWithCollator
 import tachiyomi.core.common.util.lang.pausedWhileUnsubscribed
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.data.manga.FavouritesRepository
 import tachiyomi.domain.category.interactor.GetCategories
 import tachiyomi.domain.category.interactor.SetMangaCategories
 import tachiyomi.domain.category.model.Category
@@ -122,9 +127,9 @@ import tachiyomi.source.local.isLocal
 import kotlin.random.Random
 import kotlin.time.Duration.Companion.seconds
 
-@Inject
-@ViewModelKey
-@ContributesIntoMap(AppScope::class, binding = binding<ViewModel>())
+// SY -->
+// SY <--
+@AssistedInject
 class LibraryViewModel(
     @AppCoroutineScope private val appScope: CoroutineScope,
     private val getLibraryManga: GetLibraryManga,
@@ -137,7 +142,8 @@ class LibraryViewModel(
     private val updateManga: UpdateManga,
     private val setMangaCategories: SetMangaCategories,
     private val preferences: BasePreferences,
-    private val libraryPreferences: LibraryPreferences,
+    /* SY --> */
+    defaultLibraryPreferences /* SY <-- */: LibraryPreferences,
     private val coverCache: CoverCache,
     private val sourceManager: SourceManager,
     private val downloadManager: DownloadManager,
@@ -145,6 +151,8 @@ class LibraryViewModel(
     private val trackerManager: TrackerManager,
 
     // SY -->
+    @Assisted private val collection: FavouritesTitlesRoute?,
+    private val favouritesRepository: FavouritesRepository,
     private val mangaRepository: MangaRepository,
     private val exhPreferences: ExhPreferences,
     private val sourcePreferences: SourcePreferences,
@@ -161,6 +169,18 @@ class LibraryViewModel(
     private val context: Context,
     // SY <--
 ) : ViewModel() {
+
+    // SY -->
+    @AssistedFactory
+    @ManualViewModelAssistedFactoryKey
+    @ContributesIntoMap(AppScope::class)
+    interface Factory : ManualViewModelAssistedFactory {
+        fun create(collection: FavouritesTitlesRoute?): LibraryViewModel
+    }
+
+    private val libraryPreferences = collection?.let { defaultLibraryPreferences.forFavourites(it.list.frequent) }
+        ?: defaultLibraryPreferences
+    // SY <--
 
     private val subscriberGate = SubscriberGate()
 
@@ -192,6 +212,7 @@ class LibraryViewModel(
             prefs.filterIntervalCustom,
             // SY -->
             prefs.filterLewd,
+            prefs.filterStarred,
             // SY <--
             *trackFilters.values.toTypedArray(),
         )
@@ -200,10 +221,11 @@ class LibraryViewModel(
         .distinctUntilChanged()
 
     // SY -->
-    val libraryPrefs = combine(
-        libraryPreferences.groupLibraryBy.changes(),
+    private val libraryPrefs = combine(
+        if (collection == null) libraryPreferences.groupLibraryBy.changes() else flowOf(LibraryGroup.UNGROUPED),
         libraryPreferences.sortingMode.changes(),
-        ::Pair,
+        libraryPreferences.randomSortSeed.changes(),
+        ::Triple,
     )
     // SY <--
 
@@ -236,7 +258,7 @@ class LibraryViewModel(
         combine(getLibraryItemPreferencesFlow(), libraryPrefs, ::Pair),
 
     ) { searchQuery, categories, favorites, (tracksMap, trackingFilters), (itemPreferences, libraryPrefs) ->
-        val (groupType, sortingMode) = libraryPrefs
+        val (groupType, sortingMode, randomSortSeed) = libraryPrefs
         // SY <--
         val showSystemCategory = favorites.any { it.libraryManga.categories.contains(0) }
         val filteredFavorites = favorites
@@ -261,6 +283,8 @@ class LibraryViewModel(
             // SY -->
             groupType = groupType,
             sortingMode = sortingMode,
+            randomSortSeed = randomSortSeed,
+            collectionMangaIds = if (collection == null) emptySet() else favorites.mapTo(mutableSetOf()) { it.id },
             // SY <--
         )
     }
@@ -283,6 +307,7 @@ class LibraryViewModel(
                         data.loggedInTrackerIds,
                         // SY -->
                         data.sortingMode.takeIf { data.groupType != LibraryGroup.BY_DEFAULT },
+                        data.randomSortSeed,
                         // SY <--
                     ),
                 // SY <--
@@ -319,7 +344,7 @@ class LibraryViewModel(
             searchQuery = searchQuery,
             selection = selection,
             hasActiveFilters = hasActiveFilters,
-            showCategoryTabs = display.showCategoryTabs,
+            showCategoryTabs = /* SY --> */ collection == null && /* SY <-- */ display.showCategoryTabs,
             showMangaCount = display.showMangaCount,
             showMangaContinueButton = display.showMangaContinueButton,
             dialog = dialog,
@@ -424,7 +449,8 @@ class LibraryViewModel(
                 filterFnIntervalCustom(it) &&
                 filterFnTracking(it) &&
                 // SY -->
-                filterFnLewd(it)
+                filterFnLewd(it) &&
+                applyFilter(preferences.filterStarred) { it.starred }
             // SY <--
         }
     }
@@ -477,7 +503,8 @@ class LibraryViewModel(
         trackMap: Map<Long, List<Track>>,
         loggedInTrackerIds: Set<Long>,
         // SY -->
-        groupSort: LibrarySort? = null,
+        groupSort: LibrarySort?,
+        randomSortSeed: Int,
         // SY <--
     ): Map<Category, List</* LibraryItem */ Long>> {
         // SY -->
@@ -565,6 +592,8 @@ class LibraryViewModel(
                     error("Why Are We Still Here? Just To Suffer?")
                 }
                 // SY -->
+                LibrarySort.Type.ReadingFrequency -> manga1.readingVisits.compareTo(manga2.readingVisits)
+
                 LibrarySort.Type.TagList -> {
                     val manga1IndexOfTag = listOfTags.indexOfFirst {
                         manga1.libraryManga.manga.genre?.contains(it) ?: false
@@ -583,7 +612,7 @@ class LibraryViewModel(
             val sort = groupSort ?: key.sort
             if (sort.type == LibrarySort.Type.Random) {
                 // SY <--
-                return@mapValues value.shuffled(Random(libraryPreferences.randomSortSeed.get()))
+                return@mapValues value.shuffled(Random(randomSortSeed))
             }
 
             val manga = value.mapNotNull { favoritesById[it] }
@@ -615,6 +644,7 @@ class LibraryViewModel(
             libraryPreferences.filterIntervalCustom.changes(),
             // SY -->
             libraryPreferences.filterLewd.changes(),
+            libraryPreferences.filterStarred.changes(),
             // SY <--
         ) {
             ItemPreferences(
@@ -632,6 +662,7 @@ class LibraryViewModel(
                 filterIntervalCustom = it[11] as TriState,
                 // SY -->
                 filterLewd = it[12] as TriState,
+                filterStarred = it[13] as TriState,
                 // SY <--
             )
         }
@@ -642,7 +673,19 @@ class LibraryViewModel(
             getLibraryManga.subscribe(),
             getLibraryItemPreferencesFlow(),
             downloadCache.changes.pausedWhileUnsubscribed(),
-        ) { libraryManga, preferences, _ ->
+            /* SY --> */ favouritesRepository.observe(), /* SY <-- */
+        ) { allManga, preferences, _, /* SY --> */ snapshot /* SY <-- */ ->
+            // SY -->
+            val stats = snapshot.manga.associateBy { it.source_id to it.manga_url }
+            val libraryManga = if (collection == null) {
+                allManga
+            } else {
+                val collectionIds = FavouritesData(allManga.map { it.manga }, snapshot)
+                    .titles(collection)
+                    .mapTo(mutableSetOf()) { it.manga.id }
+                allManga.fastFilter { it.id in collectionIds }
+            }
+            // SY <--
             val sources = libraryManga
                 .mapTo(mutableSetOf()) { it.manga.source }
                 .associateWith { sourceManager.getOrStub(it) }
@@ -665,10 +708,14 @@ class LibraryViewModel(
                 }
                 // SY <--
                 val source = sources.getValue(manga.manga.source)
+                /* SY --> */ val entry = stats[manga.manga.source to manga.manga.url] /* SY <-- */
                 LibraryItem(
                     libraryManga = manga,
                     // SY -->
                     downloadCount = downloadCount,
+                    starred = entry?.starred == true,
+                    readingVisits = entry?.visits ?: 0,
+                    cacheCoverOnly = collection != null,
                     // SY <--
                     unreadCount = manga.unreadCount,
                     isLocal = manga.manga.isLocal(),
@@ -1157,6 +1204,9 @@ class LibraryViewModel(
     }
 
     fun updateActiveCategoryIndex(index: Int) {
+        // SY -->
+        if (collection != null) return
+        // SY <--
         activeCategoryIndex.update { index }
         // Coerce here rather than reading it back off [state], which is derived asynchronously
         // and would still hold the previous index at this point.
@@ -1420,6 +1470,7 @@ class LibraryViewModel(
         val filterIntervalCustom: TriState,
         // SY -->
         val filterLewd: TriState,
+        val filterStarred: TriState,
         // SY <--
     )
 
@@ -1434,6 +1485,8 @@ class LibraryViewModel(
         // SY -->
         val groupType: Int = LibraryGroup.BY_DEFAULT,
         val sortingMode: LibrarySort = LibrarySort.default,
+        val randomSortSeed: Int = 0,
+        val collectionMangaIds: Set<Long> = emptySet(),
         // SY <--
     ) {
         val favoritesById by lazy { favorites.associateBy { it.id } }

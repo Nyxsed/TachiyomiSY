@@ -1,0 +1,513 @@
+package eu.kanade.tachiyomi.ui.favourites
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import eu.kanade.presentation.manga.components.MangaCover
+import eu.kanade.tachiyomi.ui.library.LibraryTab
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import mihon.app.di.appGraph
+import mihon.core.navigation.LocalNavigator
+import mihon.core.navigation.MangaRoute
+import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.automirroredrounded.ArrowBack
+import mihon.icons.materialsymbols.automirroredrounded.ArrowForward
+import mihon.icons.materialsymbols.automirroredrounded.Label
+import mihon.icons.materialsymbols.rounded.Add
+import mihon.icons.materialsymbols.rounded.Book
+import mihon.icons.materialsymbols.rounded.Edit
+import mihon.icons.materialsymbols.rounded.Person
+import tachiyomi.domain.manga.model.Manga
+import tachiyomi.domain.manga.model.asMangaCover
+import tachiyomi.i18n.MR
+import tachiyomi.i18n.sy.SYMR
+import tachiyomi.presentation.core.i18n.pluralStringResource
+import tachiyomi.presentation.core.i18n.stringResource
+import tachiyomi.presentation.core.screens.LoadingScreen
+
+/**
+ * SY-specific file
+ */
+@Composable
+fun FavouritesTab() {
+    val data = favouritesData()
+    val navigator = LocalNavigator.current
+    FavouritesScaffold(title = stringResource(SYMR.strings.favourites)) { padding ->
+        if (data == null) {
+            LoadingScreen(modifier = Modifier.padding(padding))
+        } else {
+            LazyColumn(
+                modifier = Modifier.padding(padding),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp),
+            ) {
+                for (frequent in listOf(false, true)) {
+                    item {
+                        FavouritesPreview(
+                            data = data,
+                            frequent = frequent,
+                            onOpenList = { navigator.push(FavouritesListRoute(it, frequent)) },
+                            onOpenManga = { navigator.push(MangaRoute(it)) },
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavouritesPreview(
+    data: FavouritesData,
+    frequent: Boolean,
+    onOpenList: (FavouritesKind) -> Unit,
+    onOpenManga: (Long) -> Unit,
+) {
+    val titles = if (frequent) data.frequentManga else data.starredManga
+    val mangaPreview = titles.take(3)
+    Column {
+        Text(
+            text = sectionName(frequent),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
+        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column {
+                PreviewRow(FavouritesKind.MANGA, onClick = { onOpenList(FavouritesKind.MANGA) })
+                if (mangaPreview.isNotEmpty()) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    ) {
+                        mangaPreview.forEach { entry ->
+                            LocalMangaCover(
+                                manga = entry.manga,
+                                modifier = Modifier.weight(1f, fill = false).widthIn(max = 96.dp).fillMaxWidth(),
+                                onClick = { onOpenManga(entry.manga.id) },
+                            )
+                        }
+                        repeat(3 - mangaPreview.size) { Spacer(Modifier.weight(1f)) }
+                    }
+                }
+                for (kind in listOf(FavouritesKind.TAGS, FavouritesKind.AUTHORS)) {
+                    val preview = data.labels(kind, frequent).take(2).joinToString { it.name }
+                    PreviewRow(kind, preview, onClick = { onOpenList(kind) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PreviewRow(kind: FavouritesKind, preview: String = "", onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(kindName(kind)) },
+        leadingContent = { Icon(kind.icon(), contentDescription = null) },
+        trailingContent = {
+            Row {
+                if (preview.isNotEmpty()) {
+                    Text(
+                        text = preview,
+                        overflow = TextOverflow.Ellipsis,
+                        maxLines = 1,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.widthIn(max = 136.dp).padding(end = 4.dp),
+                    )
+                }
+                Icon(MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null)
+            }
+        },
+        colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
+    )
+}
+
+@Composable
+fun FavouritesListScreen(route: FavouritesListRoute) {
+    val title = stringResource(
+        SYMR.strings.favourites_section_title,
+        sectionName(route.frequent),
+        kindName(route.kind),
+    )
+    if (route.kind == FavouritesKind.MANGA) {
+        LibraryTab(collection = FavouritesTitlesRoute(route), collectionTitle = title)
+        return
+    }
+
+    val data = favouritesData()
+    val context = LocalContext.current
+    val graph = context.appGraph
+    val repository = graph.favouritesRepository
+    val navigator = LocalNavigator.current
+    val canEditLabels = !route.frequent
+    val isTagList = route.kind == FavouritesKind.TAGS
+    val mergeTitle = stringResource(
+        if (isTagList) SYMR.strings.favourites_merge_tags else SYMR.strings.favourites_merge_authors,
+    )
+    var showPicker by rememberSaveable { mutableStateOf(false) }
+    var selected by remember { mutableStateOf(emptySet<FavouritesLabel>()) }
+    var editingGroupId by rememberSaveable { mutableStateOf<String?>(null) }
+    var showMerge by rememberSaveable { mutableStateOf(false) }
+    val labels = remember(data, route) { data?.labels(route.kind, route.frequent).orEmpty() }
+    val selection = labels.filter { label ->
+        selected.any { if (label.groupId != null) it.groupId == label.groupId else it.groupId == null && it.name == label.name }
+    }
+    val selectedGroup = selection.singleOrNull()?.groupId
+
+    FavouritesScaffold(
+        title = title,
+        onBack = navigator::pop,
+        actions = {
+            if (canEditLabels && data != null) {
+                IconButton(onClick = { showPicker = true }) {
+                    Icon(MaterialSymbols.Rounded.Add, contentDescription = stringResource(MR.strings.action_add))
+                }
+            }
+        },
+        bottomBar = {
+            if (selection.isNotEmpty()) {
+                Surface(color = MaterialTheme.colorScheme.surfaceContainer) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
+                        if (selection.size >= 2) {
+                            TextButton(onClick = { showMerge = true }) {
+                                Text(mergeTitle)
+                            }
+                        }
+                        if (selectedGroup != null) {
+                            TextButton(
+                                onClick = {
+                                    graph.appScope.launch(Dispatchers.IO) { repository.splitLabels(route.kind.key, selectedGroup) }
+                                    selected = emptySet()
+                                },
+                            ) {
+                                Text(stringResource(SYMR.strings.favourites_split_tags))
+                            }
+                        }
+                        TextButton(
+                            onClick = {
+                                val names = selection.flatMap { it.members }
+                                graph.appScope.launch(Dispatchers.IO) { repository.removeLabels(route.kind.key, names) }
+                                selected = emptySet()
+                            },
+                        ) {
+                            Text(stringResource(MR.strings.action_remove))
+                        }
+                    }
+                }
+            }
+        },
+    ) { padding ->
+        if (data == null) {
+            LoadingScreen(modifier = Modifier.padding(padding))
+        } else {
+            LazyColumn(Modifier.padding(padding)) {
+                if (route.frequent) item { AllTimeLabel() }
+                if (labels.isEmpty()) item { EmptyFavourites() }
+                items(labels, key = { it.groupId?.let { id -> "group/$id" } ?: "label/${it.name}" }) { label ->
+                    val checked = label in selection
+                    ListItem(
+                        headlineContent = { Text(label.name) },
+                        supportingContent = if (label.groupId != null) {
+                            { Text(label.members.joinToString()) }
+                        } else {
+                            null
+                        },
+                        leadingContent = if (canEditLabels) {
+                            {
+                                Checkbox(
+                                    checked = checked,
+                                    onCheckedChange = {
+                                        selected = if (it) (selection + label).toSet() else (selection - label).toSet()
+                                    },
+                                )
+                            }
+                        } else {
+                            { Icon(route.kind.icon(), contentDescription = null) }
+                        },
+                        trailingContent = {
+                            if (route.frequent) {
+                                Text(visitsText(label.visits))
+                            } else {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(label.manga.size.toString())
+                                    if (label.groupId != null) {
+                                        IconButton(onClick = { editingGroupId = label.groupId }) {
+                                            Icon(
+                                                MaterialSymbols.Rounded.Edit,
+                                                contentDescription = stringResource(MR.strings.action_edit),
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        },
+                        modifier = Modifier.clickable {
+                            navigator.push(FavouritesTitlesRoute(route, label.name, label.groupId))
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    if (showPicker && canEditLabels && data != null) {
+        LabelPicker(
+            title = stringResource(
+                if (isTagList) SYMR.strings.favourites_add_tags else SYMR.strings.favourites_add_authors,
+            ),
+            names = data.availableLabels(route.kind),
+            onDismiss = { showPicker = false },
+            onAdd = { names ->
+                graph.appScope.launch(Dispatchers.IO) { repository.addLabels(route.kind.key, names) }
+                showPicker = false
+            },
+        )
+    }
+
+    val editingGroup = labels.firstOrNull { it.groupId != null && it.groupId == editingGroupId }
+    if (data != null && editingGroup?.groupId != null) {
+        key(editingGroup.groupId) {
+            FavouritesGroupEditor(
+                kind = route.kind,
+                data = data,
+                group = editingGroup,
+                groups = labels,
+                onDismiss = { editingGroupId = null },
+                onOpenMember = { navigator.push(FavouritesTitlesRoute(route, it, individual = true)) },
+                onSave = { name, members ->
+                    graph.appScope.launch(Dispatchers.IO) {
+                        repository.saveGroup(route.kind.key, editingGroup.groupId, name, members)
+                    }
+                    editingGroupId = null
+                    selected = emptySet()
+                },
+            )
+        }
+    }
+
+    if (showMerge && selection.size >= 2) {
+        val names = selection.flatMap { it.members }.distinct()
+        MergeLabelsDialog(
+            title = mergeTitle,
+            suggestedName = selection.first().name,
+            names = names,
+            onDismiss = { showMerge = false },
+            onMerge = { name ->
+                graph.appScope.launch(Dispatchers.IO) { repository.mergeLabels(route.kind.key, name, names) }
+                showMerge = false
+                selected = emptySet()
+            },
+        )
+    }
+}
+
+@Composable
+fun FavouritesTitlesScreen(route: FavouritesTitlesRoute) {
+    LibraryTab(collection = route, collectionTitle = route.name.orEmpty())
+}
+
+@Composable
+internal fun LabelPicker(
+    title: String,
+    names: List<String>,
+    onDismiss: () -> Unit,
+    onAdd: (Set<String>) -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    var selected by remember { mutableStateOf(emptySet<String>()) }
+    val visible = remember(names, query) { names.filter { it.contains(query.trim(), ignoreCase = true) } }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(stringResource(SYMR.strings.favourites_search_library)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                    if (visible.isEmpty()) item { EmptyFavourites() }
+                    items(visible, key = { it }) { name ->
+                        val checked = name in selected
+                        ListItem(
+                            headlineContent = { Text(name) },
+                            trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },
+                            modifier = Modifier.clickable(role = Role.Checkbox) {
+                                selected = if (checked) selected - name else selected + name
+                            },
+                        )
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = selected.isNotEmpty(),
+                onClick = { onAdd(selected.intersect(names.toSet())) },
+            ) {
+                Text(stringResource(MR.strings.action_add))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) } },
+    )
+}
+
+@Composable
+private fun MergeLabelsDialog(
+    title: String,
+    suggestedName: String,
+    names: List<String>,
+    onDismiss: () -> Unit,
+    onMerge: (String) -> Unit,
+) {
+    var name by rememberSaveable(suggestedName) { mutableStateOf(suggestedName) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    label = { Text(stringResource(SYMR.strings.favourites_group_name)) },
+                    singleLine = true,
+                )
+                Text(names.joinToString(), maxLines = 4, overflow = TextOverflow.Ellipsis)
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = name.isNotBlank(), onClick = { onMerge(name.trim()) }) {
+                Text(stringResource(SYMR.strings.merge))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) } },
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun FavouritesScaffold(
+    title: String,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable () -> Unit = {},
+    bottomBar: @Composable () -> Unit = {},
+    content: @Composable (PaddingValues) -> Unit,
+) {
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text(title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                navigationIcon = {
+                    if (onBack != null) {
+                        IconButton(onClick = onBack) {
+                            Icon(
+                                MaterialSymbols.AutoMirroredRounded.ArrowBack,
+                                contentDescription = stringResource(MR.strings.action_webview_back),
+                            )
+                        }
+                    }
+                },
+                actions = { actions() },
+            )
+        },
+        bottomBar = bottomBar,
+        content = content,
+    )
+}
+
+@Composable
+private fun LocalMangaCover(manga: Manga, modifier: Modifier = Modifier, onClick: (() -> Unit)? = null) {
+    MangaCover.Book(
+        data = manga.asMangaCover().copy(cacheOnly = true),
+        modifier = modifier,
+        contentDescription = manga.title,
+        onClick = onClick,
+    )
+}
+
+@Composable
+private fun sectionName(frequent: Boolean) =
+    stringResource(if (frequent) SYMR.strings.favourites_frequent else SYMR.strings.favourites)
+
+@Composable
+private fun kindName(kind: FavouritesKind) = stringResource(
+    when (kind) {
+        FavouritesKind.MANGA -> SYMR.strings.favourites_manga
+        FavouritesKind.TAGS -> SYMR.strings.favourites_tags
+        FavouritesKind.AUTHORS -> SYMR.strings.favourites_authors
+    },
+)
+
+private fun FavouritesKind.icon(): ImageVector = when (this) {
+    FavouritesKind.MANGA -> MaterialSymbols.Rounded.Book
+    FavouritesKind.TAGS -> MaterialSymbols.AutoMirroredRounded.Label
+    FavouritesKind.AUTHORS -> MaterialSymbols.Rounded.Person
+}
+
+@Composable
+private fun visitsText(visits: Long) =
+    pluralStringResource(SYMR.plurals.favourites_visits, visits.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), visits)
+
+@Composable
+private fun AllTimeLabel() {
+    Text(
+        stringResource(SYMR.strings.favourites_all_time),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.labelLarge,
+    )
+}
+
+@Composable
+private fun EmptyFavourites() {
+    Text(
+        stringResource(SYMR.strings.favourites_empty),
+        modifier = Modifier.padding(16.dp),
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+}

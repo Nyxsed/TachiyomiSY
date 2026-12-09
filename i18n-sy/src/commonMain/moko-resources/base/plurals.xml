@@ -77,4 +77,8 @@
         <item quantity="one">For %d selected entry</item>
         <item quantity="other">For %d selected entries</item>
     </plurals>
+    <plurals name="favourites_visits">
+        <item quantity="one">%1$d visit</item>
+        <item quantity="other">%1$d visits</item>
+    </plurals>
 </resources>

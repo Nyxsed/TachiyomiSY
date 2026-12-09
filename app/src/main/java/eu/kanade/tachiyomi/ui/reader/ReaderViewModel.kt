@@ -104,6 +104,7 @@ import mihon.data.cache.ChapterCache
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.core.common.util.system.ImageUtil
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.data.manga.FavouritesRepository
 import tachiyomi.domain.chapter.interactor.GetChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.GetMergedChaptersByMangaId
 import tachiyomi.domain.chapter.interactor.UpdateChapter
@@ -157,6 +158,7 @@ class ReaderViewModel(
     private val chapterCache: ChapterCache,
     private val downloadCache: DownloadCache,
     // SY -->
+    private val favouritesRepository: FavouritesRepository,
     private val syncPreferences: SyncPreferences,
     private val uiPreferences: UiPreferences,
     private val getMergedMangaById: GetMergedMangaById,
@@ -682,6 +684,15 @@ class ReaderViewModel(
 
         val selectedChapter = page.chapter
         val pages = selectedChapter.pages ?: return
+        // SY -->
+        val openedManga = manga
+        if (openedManga?.favorite == true && !incognitoMode && savedState.get<Boolean>("favouritesVisitRecorded") != true) {
+            savedState["favouritesVisitRecorded"] = true
+            appScope.launch(Dispatchers.IO) {
+                favouritesRepository.recordVisit(openedManga.id)
+            }
+        }
+        // SY <--
         activeChapter = selectedChapter
         selectedChapter.pageLoader?.onPageSelected(page)
 

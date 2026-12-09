@@ -20,7 +20,7 @@ internal fun LibraryCompactGrid(
     onLongClick: (LibraryManga) -> Unit,
     onClickContinueReading: ((LibraryManga) -> Unit)?,
     searchQuery: String?,
-    onGlobalSearchClicked: () -> Unit,
+    onGlobalSearchClicked: /* SY --> */ (() -> Unit)? /* SY <-- */,
 ) {
     LazyLibraryGrid(
         modifier = Modifier.fillMaxSize(),
@@ -43,12 +43,15 @@ internal fun LibraryCompactGrid(
                     isMangaFavorite = manga.favorite,
                     /* SY --> */ ogUrl /* SY <-- */ = manga.thumbnailUrl,
                     lastModified = manga.coverLastModified,
+                    /* SY --> */ cacheOnly = libraryItem.cacheCoverOnly, /* SY <-- */
                 ),
                 coverBadgeStart = {
                     DownloadsBadge(count = libraryItem.badges.downloadCount)
                     UnreadBadge(count = libraryItem.badges.unreadCount)
+                    /* SY --> */ ReadingVisitsBadge(libraryItem) /* SY <-- */
                 },
                 coverBadgeEnd = {
+                    /* SY --> */ FavouriteBadge(libraryItem.starred) /* SY <-- */
                     LanguageBadge(
                         isLocal = libraryItem.badges.isLocal,
                         sourceLanguage = libraryItem.badges.sourceLanguage,

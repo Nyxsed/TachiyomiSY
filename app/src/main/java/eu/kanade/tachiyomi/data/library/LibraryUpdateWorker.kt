@@ -198,12 +198,12 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
         val groupExtra = inputData.getString(KEY_GROUP_EXTRA)
         // SY <--
         // SY -->
-        if (target == Target.FULL_REFRESH) {
-            val selectedIds = tags.asSequence()
-                .filter { it.startsWith(SELECTED_MANGA_TAG_PREFIX) }
-                .flatMap { it.removePrefix(SELECTED_MANGA_TAG_PREFIX).splitToSequence(',') }
-                .map(String::toLong)
-                .toSet()
+        val selectedIds = tags.asSequence()
+            .filter { it.startsWith(SELECTED_MANGA_TAG_PREFIX) }
+            .flatMap { it.removePrefix(SELECTED_MANGA_TAG_PREFIX).splitToSequence(',') }
+            .map(String::toLong)
+            .toSet()
+        if (selectedIds.isNotEmpty() || target == Target.FULL_REFRESH) {
             mangaToUpdate = getLibraryManga.await()
                 .filter { it.manga.id in selectedIds }
                 .distinctBy { it.manga.id }
@@ -789,13 +789,19 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
 
         private const val SELECTED_MANGA_TAG_PREFIX = "LibraryUpdate-manga:"
 
-        suspend fun refreshSelected(workManager: WorkManager, mangaIds: Set<Long>): Boolean {
+        suspend fun refreshSelected(workManager: WorkManager, mangaIds: Set<Long>): Boolean =
+            startForManga(workManager, mangaIds, Target.FULL_REFRESH)
+
+        suspend fun updateCollection(workManager: WorkManager, mangaIds: Set<Long>): Boolean =
+            startForManga(workManager, mangaIds, Target.CHAPTERS)
+
+        private suspend fun startForManga(workManager: WorkManager, mangaIds: Set<Long>, target: Target): Boolean {
             if (mangaIds.isEmpty() || workManager.isRunning(TAG)) return false
 
             val request = OneTimeWorkRequestBuilder<LibraryUpdateWorker>()
                 .addTag(TAG)
                 .addTag(WORK_NAME_MANUAL)
-                .setInputData(workDataOf(KEY_TARGET to Target.FULL_REFRESH.name))
+                .setInputData(workDataOf(KEY_TARGET to target.name))
                 .apply {
                     // WorkManager caps input data at 10 KB, which a library selection can exceed.
                     mangaIds.chunked(256).forEach { ids ->

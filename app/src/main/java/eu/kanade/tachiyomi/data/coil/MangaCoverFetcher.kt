@@ -53,6 +53,8 @@ class MangaCoverFetcher(
     private val getSource: suspend () -> HttpSource?,
     private val callFactoryLazy: Lazy<Call.Factory>,
     private val imageLoader: ImageLoader,
+    /* SY --> */
+    private val cacheOnly: Boolean = false, /* SY <-- */
 ) : Fetcher {
 
     private val diskCacheKey: String
@@ -74,7 +76,11 @@ class MangaCoverFetcher(
             Type.File -> fileLoader(File(url.substringAfter("file://")))
             Type.URI -> fileUriLoader(url)
             // Requests for the same cover at different sizes or through Manga and MangaCover would each download it
-            Type.URL -> concurrentRequests.apply(diskCacheKey) { httpLoader() }
+            Type.URL -> /* SY --> */ if (cacheOnly) {
+                httpLoader()
+            } else /* SY <-- */ {
+                concurrentRequests.apply(diskCacheKey) { httpLoader() }
+            }
             null -> error("Invalid image")
         }
     }
@@ -131,6 +137,10 @@ class MangaCoverFetcher(
                     dataSource = DataSource.DISK,
                 )
             }
+
+            // SY -->
+            if (cacheOnly) throw IOException("Cover is not cached")
+            // SY <--
 
             // Fetch from network
             val response = executeNetworkRequest()
@@ -335,6 +345,7 @@ class MangaCoverFetcher(
                 getSource = { sourceManager.get(data.sourceId) as? HttpSource },
                 callFactoryLazy = callFactoryLazy,
                 imageLoader = imageLoader,
+                /* SY --> */ cacheOnly = data.cacheOnly, /* SY <-- */
             )
         }
     }

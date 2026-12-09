@@ -66,12 +66,12 @@ fun LibrarySettingsDialog(
 ) {
     TabbedDialog(
         onDismissRequest = onDismissRequest,
-        tabTitles = listOf(
+        tabTitles = /* SY --> */ listOfNotNull( /* SY <-- */
             stringResource(MR.strings.action_filter),
             stringResource(MR.strings.action_sort),
             stringResource(MR.strings.action_display),
             // SY -->
-            stringResource(SYMR.strings.group),
+            stringResource(SYMR.strings.group).takeUnless { viewModel.isCollection },
             // SY <--
         ),
     ) { page ->
@@ -157,6 +157,12 @@ private fun ColumnScope.FilterPage(
         )
     }
     // SY -->
+    val filterStarred by viewModel.libraryPreferences.filterStarred.collectAsState()
+    TriStateItem(
+        label = stringResource(SYMR.strings.favourites_starred),
+        state = filterStarred,
+        onClick = { viewModel.toggleFilter(LibraryPreferences::filterStarred) },
+    )
     val filterLewd by viewModel.libraryPreferences.filterLewd.collectAsState()
     TriStateItem(
         label = stringResource(SYMR.strings.lewd),
@@ -242,6 +248,7 @@ private fun ColumnScope.SortPage(
             trackerMeanPair,
             // SY -->
             tagSortPair,
+            SYMR.strings.favourites_sort_frequency to LibrarySort.Type.ReadingFrequency,
             // SY <--
             MR.strings.action_sort_random to LibrarySort.Type.Random,
         )
@@ -270,6 +277,7 @@ private fun ColumnScope.SortPage(
                     } else {
                         LibrarySort.Direction.Descending
                     }
+                    /* SY --> */ mode == LibrarySort.Type.ReadingFrequency -> LibrarySort.Direction.Descending /* SY <-- */
                     else -> if (sortDescending) {
                         LibrarySort.Direction.Descending
                     } else {
@@ -351,11 +359,17 @@ private fun ColumnScope.DisplayPage(
         pref = viewModel.libraryPreferences.showContinueReadingButton,
     )
 
-    HeadingItem(MR.strings.tabs_header)
-    CheckboxItem(
-        label = stringResource(MR.strings.action_display_show_tabs),
-        pref = viewModel.libraryPreferences.categoryTabs,
-    )
+    // SY -->
+    if (!viewModel.isCollection) {
+        // SY <--
+        HeadingItem(MR.strings.tabs_header)
+        CheckboxItem(
+            label = stringResource(MR.strings.action_display_show_tabs),
+            pref = viewModel.libraryPreferences.categoryTabs,
+        )
+        // SY -->
+    }
+    // SY <--
     CheckboxItem(
         label = stringResource(MR.strings.action_display_show_number_of_items),
         pref = viewModel.libraryPreferences.categoryNumberOfItems,

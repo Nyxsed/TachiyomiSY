@@ -34,7 +34,7 @@ fun LibraryPager(
     hasActiveFilters: Boolean,
     selection: Set<Long>,
     searchQuery: String?,
-    onGlobalSearchClicked: () -> Unit,
+    onGlobalSearchClicked: /* SY --> */ (() -> Unit)? /* SY <-- */,
     getCategoryForPage: (Int) -> Category,
     getDisplayMode: (Int) -> PreferenceMutableState<LibraryDisplayMode>,
     getColumnsForOrientation: (Boolean) -> PreferenceMutableState<Int>,
@@ -127,7 +127,7 @@ private fun LibraryPagerEmptyScreen(
     searchQuery: String?,
     hasActiveFilters: Boolean,
     contentPadding: PaddingValues,
-    onGlobalSearchClicked: () -> Unit,
+    onGlobalSearchClicked: /* SY --> */ (() -> Unit)? /* SY <-- */,
 ) {
     val msg = when {
         !searchQuery.isNullOrEmpty() -> MR.strings.no_results_found
@@ -141,7 +141,7 @@ private fun LibraryPagerEmptyScreen(
             .fillMaxSize()
             .verticalScroll(rememberScrollState()),
     ) {
-        if (!searchQuery.isNullOrEmpty()) {
+        if (!searchQuery.isNullOrEmpty() /* SY --> */ && onGlobalSearchClicked != null /* SY <-- */) {
             GlobalSearchItem(
                 modifier = Modifier
                     .fillMaxWidth()

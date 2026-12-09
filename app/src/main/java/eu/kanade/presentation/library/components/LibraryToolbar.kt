@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
+import dev.icerock.moko.resources.StringResource
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.AppBarActions
 import eu.kanade.presentation.components.SearchToolbar
@@ -35,9 +36,11 @@ fun LibraryToolbar(
     onClickInvertSelection: () -> Unit,
     onClickFilter: () -> Unit,
     onClickRefresh: () -> Unit,
-    onClickGlobalUpdate: () -> Unit,
+    onClickGlobalUpdate: /* SY --> */ (() -> Unit)? /* SY <-- */,
     onClickOpenRandomManga: () -> Unit,
     // SY -->
+    navigateUp: (() -> Unit)?,
+    refreshTitle: StringResource,
     onClickOrganizeByTag: (() -> Unit)?,
     onClickSyncNow: () -> Unit,
     onClickSyncExh: (() -> Unit)?,
@@ -63,6 +66,8 @@ fun LibraryToolbar(
         onClickGlobalUpdate = onClickGlobalUpdate,
         onClickOpenRandomManga = onClickOpenRandomManga,
         // SY -->
+        navigateUp = navigateUp,
+        refreshTitle = refreshTitle,
         onClickOrganizeByTag = onClickOrganizeByTag,
         onClickSyncNow = onClickSyncNow,
         onClickSyncExh = onClickSyncExh,
@@ -80,9 +85,11 @@ private fun LibraryRegularToolbar(
     onSearchQueryChange: (String?) -> Unit,
     onClickFilter: () -> Unit,
     onClickRefresh: () -> Unit,
-    onClickGlobalUpdate: () -> Unit,
+    onClickGlobalUpdate: /* SY --> */ (() -> Unit)? /* SY <-- */,
     onClickOpenRandomManga: () -> Unit,
     // SY -->
+    navigateUp: (() -> Unit)?,
+    refreshTitle: StringResource,
     onClickOrganizeByTag: (() -> Unit)?,
     onClickSyncNow: () -> Unit,
     onClickSyncExh: (() -> Unit)?,
@@ -110,23 +117,28 @@ private fun LibraryRegularToolbar(
             }
         },
         searchQuery = searchQuery,
+        /* SY --> */ navigateUp = navigateUp, /* SY <-- */
         onChangeSearchQuery = onSearchQueryChange,
         actions = {
             val filterTint = if (hasFilters) MaterialTheme.colorScheme.active else LocalContentColor.current
             AppBarActions(
-                listOf(
+                /* SY --> */ listOfNotNull( /* SY <-- */
                     AppBar.Action(
                         title = stringResource(MR.strings.action_filter),
                         icon = MaterialSymbols.Rounded.FilterList,
                         iconTint = filterTint,
                         onClick = onClickFilter,
                     ),
+                    // SY -->
+                    onClickGlobalUpdate?.let { action ->
+                        AppBar.OverflowAction(
+                            title = stringResource(MR.strings.action_update_library),
+                            onClick = action,
+                        )
+                    },
+                    // SY <--
                     AppBar.OverflowAction(
-                        title = stringResource(MR.strings.action_update_library),
-                        onClick = onClickGlobalUpdate,
-                    ),
-                    AppBar.OverflowAction(
-                        title = stringResource(MR.strings.action_update_category),
+                        title = stringResource(/* SY --> */ refreshTitle /* SY <-- */),
                         onClick = onClickRefresh,
                     ),
                     AppBar.OverflowAction(

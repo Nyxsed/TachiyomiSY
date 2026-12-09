@@ -10,6 +10,11 @@ data class LibraryItem(
     val sourceName: String,
     val sourceLanguage: String,
     val badges: Badges,
+    // SY -->
+    val starred: Boolean = false,
+    val readingVisits: Long = 0,
+    val cacheCoverOnly: Boolean = false,
+    // SY <--
 ) {
     val id: Long = libraryManga.id
 

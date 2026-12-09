@@ -44,6 +44,10 @@ import eu.kanade.tachiyomi.ui.category.genre.SortTagScreen
 import eu.kanade.tachiyomi.ui.category.sources.SourceCategoryScreen
 import eu.kanade.tachiyomi.ui.deeplink.DeepLinkScreen
 import eu.kanade.tachiyomi.ui.download.DownloadQueueScreen
+import eu.kanade.tachiyomi.ui.favourites.FavouritesListRoute
+import eu.kanade.tachiyomi.ui.favourites.FavouritesListScreen
+import eu.kanade.tachiyomi.ui.favourites.FavouritesTitlesRoute
+import eu.kanade.tachiyomi.ui.favourites.FavouritesTitlesScreen
 import eu.kanade.tachiyomi.ui.history.HistoryTab
 import eu.kanade.tachiyomi.ui.home.HomeScreen
 import eu.kanade.tachiyomi.ui.home.TopLevelRoute
@@ -74,6 +78,10 @@ fun EntryProviderScope<NavKey>.appEntries() {
     entry<HomeRoute> {
         HomeScreen()
     }
+    // SY -->
+    entry<FavouritesListRoute> { FavouritesListScreen(it) }
+    entry<FavouritesTitlesRoute> { FavouritesTitlesScreen(it) }
+    // SY <--
     entry<DeepLinkRoute> { route ->
         DeepLinkScreen(route.query)
     }

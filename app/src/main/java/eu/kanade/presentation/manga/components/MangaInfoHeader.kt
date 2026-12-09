@@ -54,9 +54,11 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withLink
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -68,6 +70,7 @@ import com.mikepenz.markdown.model.markdownAnnotator
 import com.mikepenz.markdown.model.markdownAnnotatorConfig
 import com.mikepenz.markdown.utils.getUnescapedTextInNode
 import eu.kanade.presentation.components.TagActionsMenu
+import eu.kanade.presentation.theme.favouritesGold
 import eu.kanade.tachiyomi.R
 import eu.kanade.tachiyomi.source.Source
 import eu.kanade.tachiyomi.source.model.SManga
@@ -93,9 +96,12 @@ import mihon.icons.materialsymbols.roundedfilled.Pause
 import mihon.icons.materialsymbols.roundedfilled.Warning
 import mihon.icons.sy.materialsymbols.SYMaterialSymbols
 import mihon.icons.sy.materialsymbols.automirroredrounded.CallMerge
+import mihon.icons.sy.materialsymbols.rounded.Star
+import mihon.icons.sy.materialsymbols.roundedfilled.Star
 import org.intellij.markdown.MarkdownElementTypes
 import org.intellij.markdown.MarkdownTokenTypes
 import org.intellij.markdown.ast.findChildOfType
+import tachiyomi.domain.library.model.LibraryGroup
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
@@ -115,6 +121,8 @@ fun MangaInfoBox(
     isTabletUi: Boolean,
     appBarPadding: Dp,
     manga: Manga,
+    /* SY --> */
+    favouriteAuthors: Set<String>, /* SY <-- */
     source: Source,
     sourceName: String,
     isStubSource: Boolean,
@@ -153,6 +161,7 @@ fun MangaInfoBox(
                 MangaAndSourceTitlesSmall(
                     appBarPadding = appBarPadding,
                     manga = manga,
+                    /* SY --> */ favouriteAuthors = favouriteAuthors, /* SY <-- */
                     source = source,
                     sourceName = sourceName,
                     isStubSource = isStubSource,
@@ -163,6 +172,7 @@ fun MangaInfoBox(
                 MangaAndSourceTitlesLarge(
                     appBarPadding = appBarPadding,
                     manga = manga,
+                    /* SY --> */ favouriteAuthors = favouriteAuthors, /* SY <-- */
                     source = source,
                     sourceName = sourceName,
                     isStubSource = isStubSource,
@@ -188,6 +198,8 @@ fun MangaActionRow(
     onEditCategory: (() -> Unit)?,
     // SY -->
     onMergeClicked: (() -> Unit)?,
+    starred: Boolean,
+    onToggleStar: (() -> Unit)?,
     // SY <--
     modifier: Modifier = Modifier,
 ) {
@@ -249,6 +261,16 @@ fun MangaActionRow(
             )
         }
         // SY -->
+        if (onToggleStar != null) {
+            MangaActionButton(
+                title = stringResource(
+                    if (starred) SYMR.strings.favourites_starred else SYMR.strings.favourites_star,
+                ),
+                icon = if (starred) SYMaterialSymbols.RoundedFilled.Star else SYMaterialSymbols.Rounded.Star,
+                color = if (starred) MaterialTheme.colorScheme.primary else defaultActionButtonColor,
+                onClick = onToggleStar,
+            )
+        }
         if (onMergeClicked != null) {
             MangaActionButton(
                 title = stringResource(SYMR.strings.merge),
@@ -271,6 +293,7 @@ fun ExpandableMangaDescription(
     onCopyTagToClipboard: (tag: String) -> Unit,
     onEditNotes: () -> Unit,
     // SY -->
+    favouriteTags: Set<String>,
     searchMetadataChips: SearchMetadataChips?,
     doSearch: (query: String, global: Boolean) -> Unit,
     hideEmptyDescription: Boolean = false,
@@ -306,7 +329,7 @@ fun ExpandableMangaDescription(
             // SY -->
         }
         // SY <--
-        val tags = tagsProvider()
+        val tags = tagsProvider()/* SY --> */?.sortedByDescending { it.trim() in favouriteTags } /* SY <-- */
         if (!tags.isNullOrEmpty()) {
             Box(
                 modifier = Modifier
@@ -331,6 +354,7 @@ fun ExpandableMangaDescription(
                     if (searchMetadataChips != null) {
                         NamespaceTags(
                             tags = searchMetadataChips,
+                            favouriteTags = favouriteTags,
                             onClick = {
                                 tagSelected = it
                                 showMenu = true
@@ -346,6 +370,7 @@ fun ExpandableMangaDescription(
                                 TagsChip(
                                     modifier = DefaultTagChipModifier,
                                     text = it,
+                                    favourite = it.trim() in favouriteTags,
                                     onClick = {
                                         tagSelected = it
                                         showMenu = true
@@ -363,6 +388,7 @@ fun ExpandableMangaDescription(
                             TagsChip(
                                 modifier = DefaultTagChipModifier,
                                 text = it,
+                                /* SY --> */ favourite = it.trim() in favouriteTags, /* SY <-- */
                                 onClick = {
                                     tagSelected = it
                                     showMenu = true
@@ -380,6 +406,8 @@ fun ExpandableMangaDescription(
 private fun MangaAndSourceTitlesLarge(
     appBarPadding: Dp,
     manga: Manga,
+    /* SY --> */
+    favouriteAuthors: Set<String>, /* SY <-- */
     source: Source,
     sourceName: String,
     isStubSource: Boolean,
@@ -405,6 +433,7 @@ private fun MangaAndSourceTitlesLarge(
         MangaContentInfo(
             title = manga.title,
             author = manga.author,
+            /* SY --> */ favouriteAuthors = favouriteAuthors, /* SY <-- */
             artist = manga.artist,
             status = manga.status,
             source = source,
@@ -420,6 +449,8 @@ private fun MangaAndSourceTitlesLarge(
 private fun MangaAndSourceTitlesSmall(
     appBarPadding: Dp,
     manga: Manga,
+    /* SY --> */
+    favouriteAuthors: Set<String>, /* SY <-- */
     source: Source,
     sourceName: String,
     isStubSource: Boolean,
@@ -450,6 +481,7 @@ private fun MangaAndSourceTitlesSmall(
             MangaContentInfo(
                 title = manga.title,
                 author = manga.author,
+                /* SY --> */ favouriteAuthors = favouriteAuthors, /* SY <-- */
                 artist = manga.artist,
                 status = manga.status,
                 source = source,
@@ -465,6 +497,8 @@ private fun MangaAndSourceTitlesSmall(
 private fun ColumnScope.MangaContentInfo(
     title: String,
     author: String?,
+    /* SY --> */
+    favouriteAuthors: Set<String>, /* SY <-- */
     artist: String?,
     status: Long,
     source: Source,
@@ -493,6 +527,22 @@ private fun ColumnScope.MangaContentInfo(
 
     Spacer(modifier = Modifier.height(2.dp))
 
+    // SY -->
+    val authors = LibraryGroup.authorNames(author)
+    val authorText = author?.takeIf { it.isNotBlank() } ?: stringResource(MR.strings.unknown_author)
+    val gold = favouritesGold()
+    val styledAuthor = buildAnnotatedString {
+        if (authors.none { it in favouriteAuthors }) {
+            append(authorText)
+        } else {
+            authors.sortedByDescending { it in favouriteAuthors }.forEachIndexed { index, name ->
+                if (index != 0) append(", ")
+                if (name in favouriteAuthors) withStyle(SpanStyle(color = gold)) { append(name) } else append(name)
+            }
+        }
+    }
+    // SY <--
+
     Row(
         modifier = Modifier.secondaryItemAlpha(),
         horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
@@ -504,8 +554,7 @@ private fun ColumnScope.MangaContentInfo(
             modifier = Modifier.size(16.dp),
         )
         Text(
-            text = author?.takeIf { it.isNotBlank() }
-                ?: stringResource(MR.strings.unknown_author),
+            text = /* SY --> */ styledAuthor, /* SY <-- */
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier
                 .clickableNoIndication(

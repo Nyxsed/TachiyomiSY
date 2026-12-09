@@ -14,6 +14,8 @@ data class MangaCover(
     val userThumbnailUrl: String? = null,
     // SY <--
     val lastModified: Instant?,
+    /* SY --> */
+    val cacheOnly: Boolean = false, /* SY <-- */
 ) {
     // SY -->
     val url: String? = userThumbnailUrl ?: ogUrl

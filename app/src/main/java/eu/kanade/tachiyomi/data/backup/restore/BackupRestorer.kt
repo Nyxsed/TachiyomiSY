@@ -38,6 +38,7 @@ import kotlinx.coroutines.launch
 import logcat.LogPriority
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.data.manga.FavouritesRepository
 import tachiyomi.domain.source.repository.StubSourceRepository
 import tachiyomi.domain.source.service.SourceManager
 import tachiyomi.i18n.MR
@@ -64,6 +65,7 @@ class BackupRestorer(
     private val sourceManager: SourceManager,
     private val stubSourceRepository: StubSourceRepository,
     // SY -->
+    private val favouritesRepository: FavouritesRepository,
     private val savedSearchRestorer: SavedSearchRestorer,
     private val feedRestorer: FeedRestorer,
     private val categoriesRestorerFactory: CategoriesRestorer.Factory,
@@ -179,6 +181,9 @@ class BackupRestorer(
                 restoreSourcePreferences(backup.backupSourcePreferences)
             }
             if (options.libraryEntries) {
+                // SY -->
+                backup.backupFavourites?.let { favouritesRepository.restore(it.toSnapshot()) }
+                // SY <--
                 restoreManga(
                     uri,
                     if (options.categories) backup.backupCategories else emptyList(),

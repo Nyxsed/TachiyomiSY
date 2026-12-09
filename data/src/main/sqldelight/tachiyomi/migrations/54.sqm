@@ -1,0 +1,17 @@
+-- SY-specific file
+
+CREATE TABLE favourites_manga (
+    source_id INTEGER NOT NULL,
+    manga_url TEXT NOT NULL,
+    starred INTEGER NOT NULL DEFAULT 0,
+    visits INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (source_id, manga_url)
+);
+
+CREATE TABLE favourites_label (
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    group_id TEXT,
+    group_name TEXT,
+    PRIMARY KEY (kind, name)
+);

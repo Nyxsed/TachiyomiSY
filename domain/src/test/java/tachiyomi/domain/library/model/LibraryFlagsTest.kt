@@ -12,9 +12,19 @@ class LibraryFlagsTest {
     @Test
     fun `Check the amount of flags`() {
         LibraryDisplayMode.values.size shouldBe 4
-        /* SY --> */LibrarySort.types.size shouldBe 11/* SY <-- */
+        /* SY --> */LibrarySort.types.size shouldBe 12/* SY <-- */
         LibrarySort.directions.size shouldBe 2
     }
+
+    // SY -->
+    @Test
+    fun `Reading frequency survives category flags and preference serialization`() {
+        val sort = LibrarySort(LibrarySort.Type.ReadingFrequency, LibrarySort.Direction.Descending)
+
+        LibrarySort.valueOf(sort.flag) shouldBe sort
+        LibrarySort.deserialize(sort.serialize()) shouldBe sort
+    }
+    // SY <--
 
     @Test
     fun `Test Flag plus operator (LibrarySort)`() {

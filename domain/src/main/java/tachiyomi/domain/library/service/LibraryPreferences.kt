@@ -16,11 +16,23 @@ import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.model.TagCategoryRule
 import tachiyomi.domain.manga.model.Manga
 
-@Inject
+// SY -->
 @SingleIn(AppScope::class)
-class LibraryPreferences(
+class LibraryPreferences private constructor(
     private val preferenceStore: PreferenceStore,
+    private val favouritesMode: Boolean?,
 ) {
+    @Inject
+    constructor(preferenceStore: PreferenceStore) : this(preferenceStore, null)
+
+    fun forFavourites(frequent: Boolean) = LibraryPreferences(preferenceStore, frequent)
+
+    private fun listKey(key: String) = when (favouritesMode) {
+        true -> "frequent_$key"
+        false -> "favourites_$key"
+        null -> key
+    }
+    // SY <--
 
     // SY -->
     fun tagCategoryRules(source: Category): Preference<Map<String, TagCategoryRule>> = preferenceStore.getObjectFromString(
@@ -32,24 +44,30 @@ class LibraryPreferences(
     // SY <--
 
     val displayMode: Preference<LibraryDisplayMode> = preferenceStore.getObjectFromString(
-        "pref_display_mode_library",
-        LibraryDisplayMode.default,
+        /* SY --> */ listKey("pref_display_mode_library") /* SY <-- */,
+        /* SY --> */ if (favouritesMode == null) LibraryDisplayMode.default else LibraryDisplayMode.List, /* SY <-- */
         LibraryDisplayMode.Serializer::serialize,
         LibraryDisplayMode.Serializer::deserialize,
     )
 
     val sortingMode: Preference<LibrarySort> = preferenceStore.getObjectFromString(
-        "library_sorting_mode",
-        LibrarySort.default,
+        /* SY --> */ listKey("library_sorting_mode") /* SY <-- */,
+        // SY -->
+        if (favouritesMode == true) {
+            LibrarySort(LibrarySort.Type.ReadingFrequency, LibrarySort.Direction.Descending)
+        } else {
+            LibrarySort.default
+        },
+        // SY <--
         LibrarySort.Serializer::serialize,
         LibrarySort.Serializer::deserialize,
     )
 
-    val randomSortSeed: Preference<Int> = preferenceStore.getInt("library_random_sort_seed", 0)
+    val randomSortSeed: Preference<Int> = preferenceStore.getInt(/* SY --> */ listKey("library_random_sort_seed") /* SY <-- */, 0)
 
-    val portraitColumns: Preference<Int> = preferenceStore.getInt("pref_library_columns_portrait_key", 0)
+    val portraitColumns: Preference<Int> = preferenceStore.getInt(/* SY --> */ listKey("pref_library_columns_portrait_key") /* SY <-- */, 0)
 
-    val landscapeColumns: Preference<Int> = preferenceStore.getInt("pref_library_columns_landscape_key", 0)
+    val landscapeColumns: Preference<Int> = preferenceStore.getInt(/* SY --> */ listKey("pref_library_columns_landscape_key") /* SY <-- */, 0)
 
     val lastUpdatedTimestamp: Preference<Long> = preferenceStore.getLong(
         Preference.appStateKey("library_update_last_timestamp"),
@@ -76,7 +94,7 @@ class LibraryPreferences(
     val autoUpdateMetadata: Preference<Boolean> = preferenceStore.getBoolean("auto_update_metadata", false)
 
     val showContinueReadingButton: Preference<Boolean> = preferenceStore.getBoolean(
-        "display_continue_reading_button",
+        /* SY --> */ listKey("display_continue_reading_button") /* SY <-- */,
         false,
     )
 
@@ -88,41 +106,48 @@ class LibraryPreferences(
     // region Filter
 
     val filterDownloaded: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_library_downloaded_v2",
+        /* SY --> */ listKey("pref_filter_library_downloaded_v2") /* SY <-- */,
         TriState.DISABLED,
     )
 
-    val filterUnread: Preference<TriState> = preferenceStore.getEnum("pref_filter_library_unread_v2", TriState.DISABLED)
+    val filterUnread: Preference<TriState> = preferenceStore.getEnum(/* SY --> */ listKey("pref_filter_library_unread_v2") /* SY <-- */, TriState.DISABLED)
 
     val filterStarted: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_library_started_v2",
+        /* SY --> */ listKey("pref_filter_library_started_v2") /* SY <-- */,
         TriState.DISABLED,
     )
 
     val filterBookmarked: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_library_bookmarked_v2",
+        /* SY --> */ listKey("pref_filter_library_bookmarked_v2") /* SY <-- */,
         TriState.DISABLED,
     )
 
     val filterCompleted: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_library_completed_v2",
+        /* SY --> */ listKey("pref_filter_library_completed_v2") /* SY <-- */,
         TriState.DISABLED,
     )
 
     val filterIntervalCustom: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_library_interval_custom",
+        /* SY --> */ listKey("pref_filter_library_interval_custom") /* SY <-- */,
         TriState.DISABLED,
     )
 
     // SY -->
     val filterLewd: Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_library_lewd_v2",
+        /* SY --> */ listKey("pref_filter_library_lewd_v2") /* SY <-- */,
+        TriState.DISABLED,
+    )
+    // SY <--
+
+    // SY -->
+    val filterStarred: Preference<TriState> = preferenceStore.getEnum(
+        listKey("pref_filter_library_starred"),
         TriState.DISABLED,
     )
     // SY <--
 
     fun filterTracking(id: Int): Preference<TriState> = preferenceStore.getEnum(
-        "pref_filter_library_tracked_${id}_v2",
+        /* SY --> */ listKey("pref_filter_library_tracked_${id}_v2") /* SY <-- */,
         TriState.DISABLED,
     )
 
@@ -130,13 +155,13 @@ class LibraryPreferences(
 
     // region Badges
 
-    val downloadBadge: Preference<Boolean> = preferenceStore.getBoolean("display_download_badge", false)
+    val downloadBadge: Preference<Boolean> = preferenceStore.getBoolean(/* SY --> */ listKey("display_download_badge") /* SY <-- */, false)
 
-    val unreadBadge: Preference<Boolean> = preferenceStore.getBoolean("display_unread_badge", true)
+    val unreadBadge: Preference<Boolean> = preferenceStore.getBoolean(/* SY --> */ listKey("display_unread_badge") /* SY <-- */, true)
 
-    val localBadge: Preference<Boolean> = preferenceStore.getBoolean("display_local_badge", true)
+    val localBadge: Preference<Boolean> = preferenceStore.getBoolean(/* SY --> */ listKey("display_local_badge") /* SY <-- */, true)
 
-    val languageBadge: Preference<Boolean> = preferenceStore.getBoolean("display_language_badge", false)
+    val languageBadge: Preference<Boolean> = preferenceStore.getBoolean(/* SY --> */ listKey("display_language_badge") /* SY <-- */, false)
 
     val newShowUpdatesCount: Preference<Boolean> = preferenceStore.getBoolean("library_show_updates_count", true)
     val newUpdatesCount: Preference<Int> = preferenceStore.getInt(
@@ -154,7 +179,7 @@ class LibraryPreferences(
 
     val categoryTabs: Preference<Boolean> = preferenceStore.getBoolean("display_category_tabs", true)
 
-    val categoryNumberOfItems: Preference<Boolean> = preferenceStore.getBoolean("display_number_of_items", false)
+    val categoryNumberOfItems: Preference<Boolean> = preferenceStore.getBoolean(/* SY --> */ listKey("display_number_of_items") /* SY <-- */, false)
 
     val categorizedDisplaySettings: Preference<Boolean> = preferenceStore.getBoolean("categorized_display", false)
 

@@ -1,0 +1,102 @@
+-- SY-specific file
+
+import kotlin.Boolean;
+
+CREATE TABLE favourites_manga (
+    source_id INTEGER NOT NULL,
+    manga_url TEXT NOT NULL,
+    starred INTEGER AS Boolean NOT NULL DEFAULT 0,
+    visits INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (source_id, manga_url)
+);
+
+CREATE TABLE favourites_label (
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    group_id TEXT,
+    group_name TEXT,
+    PRIMARY KEY (kind, name)
+);
+
+allManga:
+SELECT * FROM favourites_manga WHERE starred = 1 OR visits > 0;
+
+starred:
+SELECT starred FROM favourites_manga WHERE source_id = :sourceId AND manga_url = :url;
+
+recordVisit:
+INSERT INTO favourites_manga (source_id, manga_url, visits)
+SELECT source_id, remote_url, 1 FROM manga
+WHERE id = :mangaId AND user_favorite_at IS NOT NULL
+ON CONFLICT(source_id, manga_url) DO UPDATE SET visits = favourites_manga.visits + 1;
+
+addStar:
+INSERT INTO favourites_manga (source_id, manga_url, starred)
+SELECT source_id, remote_url, 1 FROM manga
+WHERE id = :mangaId AND user_favorite_at IS NOT NULL
+ON CONFLICT(source_id, manga_url) DO UPDATE SET starred = excluded.starred
+WHERE favourites_manga.starred = 0;
+
+selectionStars:
+SELECT COALESCE(favourites_manga.starred, 0) AS starred
+FROM manga
+LEFT JOIN favourites_manga ON favourites_manga.source_id = manga.source_id
+    AND favourites_manga.manga_url = manga.remote_url
+WHERE manga.id IN :mangaIds AND manga.user_favorite_at IS NOT NULL;
+
+clearStar:
+UPDATE favourites_manga SET starred = 0
+WHERE (source_id, manga_url) IN (
+    SELECT source_id, remote_url FROM manga WHERE id = :mangaId AND user_favorite_at IS NOT NULL
+);
+
+toggleStar:
+INSERT INTO favourites_manga (source_id, manga_url, starred)
+SELECT source_id, remote_url, 1 FROM manga
+WHERE id = :mangaId AND user_favorite_at IS NOT NULL
+ON CONFLICT(source_id, manga_url) DO UPDATE SET starred = (favourites_manga.starred = 0);
+
+restoreManga:
+INSERT INTO favourites_manga (source_id, manga_url, starred, visits)
+VALUES (:sourceId, :url, :starred, :visits)
+ON CONFLICT(source_id, manga_url) DO UPDATE SET
+    starred = favourites_manga.starred OR excluded.starred,
+    visits = max(favourites_manga.visits, excluded.visits);
+
+labels:
+SELECT * FROM favourites_label;
+
+addLabel:
+INSERT INTO favourites_label (kind, name, group_id, group_name)
+VALUES (:kind, :name, :groupId, :groupName)
+ON CONFLICT(kind, name) DO NOTHING;
+
+restoreLabel:
+INSERT INTO favourites_label (kind, name, group_id, group_name)
+VALUES (:kind, :name, :groupId, :groupName)
+ON CONFLICT(kind, name) DO UPDATE SET
+    group_id = excluded.group_id,
+    group_name = excluded.group_name;
+
+deleteLabels:
+DELETE FROM favourites_label WHERE kind = :kind AND name IN :names;
+
+groupLabels:
+UPDATE favourites_label SET group_id = :groupId, group_name = :groupName
+WHERE kind = :kind AND name IN :names;
+
+splitLabels:
+UPDATE favourites_label SET group_id = NULL, group_name = NULL
+WHERE kind = :kind AND group_id = :groupId;
+
+ungroupLabels:
+UPDATE favourites_label SET group_id = NULL, group_name = NULL
+WHERE kind = :kind AND name IN :names;
+
+dissolveSmallGroups:
+UPDATE favourites_label SET group_id = NULL, group_name = NULL
+WHERE group_id IN (
+    SELECT group_id FROM favourites_label
+    WHERE group_id IS NOT NULL AND kind = :kind
+    GROUP BY group_id HAVING COUNT(*) < 2
+) AND kind = :kind;

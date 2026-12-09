@@ -24,6 +24,7 @@ import eu.kanade.presentation.components.ChipBorder
 import eu.kanade.presentation.components.SuggestionChip
 import eu.kanade.presentation.components.SuggestionChipDefaults
 import eu.kanade.presentation.theme.TachiyomiPreviewTheme
+import eu.kanade.presentation.theme.favouritesGold
 import exh.metadata.metadata.EHentaiSearchMetadata
 import exh.metadata.metadata.RaisedSearchMetadata
 import exh.metadata.metadata.base.RaisedTag
@@ -98,9 +99,17 @@ value class SearchMetadataChips(
 fun NamespaceTags(
     tags: SearchMetadataChips,
     onClick: (item: String) -> Unit,
+    favouriteTags: Set<String> = emptySet(),
 ) {
+    fun DisplayTag.isFavourite() = search in favouriteTags ||
+        (if (namespace.isNullOrEmpty()) text else "$namespace:$text") in favouriteTags ||
+        (!namespace.isNullOrEmpty() && "$namespace: $text" in favouriteTags)
+    val (starred, remaining) = tags.tags.values.flatten().partition { it.isFavourite() }
+    val sections = listOf(starred, remaining).flatMap { entries ->
+        entries.groupBy { it.namespace.orEmpty() }.toList()
+    }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        tags.tags.forEach { (namespace, tags) ->
+        sections.forEach { (namespace, tags) ->
             Row(Modifier.padding(start = 16.dp)) {
                 if (namespace.isNotEmpty()) {
                     TagsChip(
@@ -113,12 +122,13 @@ fun NamespaceTags(
                     modifier = Modifier.padding(start = 8.dp, end = 16.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    tags.forEach { (_, text, search, border) ->
-                        val borderDp = border?.dp
+                    tags.forEach { tag ->
+                        val borderDp = tag.border?.dp
                         TagsChip(
                             modifier = Modifier.padding(vertical = 4.dp),
-                            text = text,
-                            onClick = { onClick(search) },
+                            text = tag.text,
+                            favourite = tag.isFavourite(),
+                            onClick = { onClick(tag.search) },
                             border = borderDp?.let {
                                 SuggestionChipDefaults.suggestionChipBorder(borderWidth = it)
                             } ?: SuggestionChipDefaults.suggestionChipBorder(),
@@ -140,6 +150,7 @@ fun TagsChip(
     modifier: Modifier = Modifier,
     border: ChipBorder? = SuggestionChipDefaults.suggestionChipBorder(),
     borderM3: BorderStroke? = SuggestionChipDefaultsM3.suggestionChipBorder(enabled = true),
+    favourite: Boolean = false,
 ) {
     CompositionLocalProvider(LocalMinimumInteractiveComponentSize provides 0.dp) {
         if (onClick != null) {
@@ -149,6 +160,7 @@ fun TagsChip(
                 label = {
                     Text(
                         text = text,
+                        color = if (favourite) favouritesGold() else androidx.compose.ui.graphics.Color.Unspecified,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,

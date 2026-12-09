@@ -4,6 +4,7 @@ import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupChapter
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
+import eu.kanade.tachiyomi.data.backup.models.BackupFavourites
 import eu.kanade.tachiyomi.data.backup.models.BackupFlatMetadata
 import eu.kanade.tachiyomi.data.backup.models.BackupHistory
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
@@ -35,6 +36,25 @@ import java.io.IOException
 class BackupStreamTest {
 
     private val parser = ProtoBuf
+
+    // SY -->
+    @Test
+    fun `favourites backup restores stars and both kinds of named groups`() {
+        val favourites = BackupFavourites(
+            manga = listOf(BackupFavourites.MangaEntry(42, "/manga", starred = true, visits = 6)),
+            labels = listOf(
+                BackupFavourites.Label("tag", "Драма", "tag-group", "Drama"),
+                BackupFavourites.Label("tag", "Drama", "tag-group", "Drama"),
+                BackupFavourites.Label("author", "Yamada", "author-group", "Yamada"),
+                BackupFavourites.Label("author", "A. Yamada", "author-group", "Yamada"),
+                BackupFavourites.Label("author", "Tanaka"),
+            ),
+        )
+        val (_, metadata) = read(write(backup().copy(backupFavourites = favourites)))
+
+        BackupFavourites.fromSnapshot(requireNotNull(metadata.backupFavourites).toSnapshot()) shouldBe favourites
+    }
+    // SY <--
 
     @Test
     fun `writer output is the plain encoding`() {

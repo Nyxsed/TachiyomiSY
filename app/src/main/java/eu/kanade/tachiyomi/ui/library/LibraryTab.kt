@@ -20,13 +20,14 @@ import androidx.compose.ui.util.fastAny
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.result.LocalResultEventBus
 import androidx.navigation3.runtime.result.ResultEffect
-import dev.zacsweers.metrox.viewmodel.metroViewModel
+import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.library.LibrarySettingsDialog
 import eu.kanade.presentation.library.OrganizeByTagDialog
 import eu.kanade.presentation.library.components.LibraryContent
 import eu.kanade.presentation.library.components.LibraryToolbar
+import eu.kanade.presentation.library.components.LibraryToolbarTitle
 import eu.kanade.presentation.library.components.MergeFinishedDialog
 import eu.kanade.presentation.library.components.SyncFavoritesConfirmDialog
 import eu.kanade.presentation.library.components.SyncFavoritesProgressDialog
@@ -35,6 +36,7 @@ import eu.kanade.presentation.manga.components.LibraryBottomActionMenu
 import eu.kanade.presentation.more.onboarding.GETTING_STARTED_URL
 import eu.kanade.tachiyomi.data.library.LibraryUpdateWorker
 import eu.kanade.tachiyomi.data.sync.SyncDataJob
+import eu.kanade.tachiyomi.ui.favourites.FavouritesTitlesRoute
 import eu.kanade.tachiyomi.ui.home.ShowBottomNavEvent
 import eu.kanade.tachiyomi.ui.home.TopLevelRoute
 import eu.kanade.tachiyomi.ui.main.MainActivity
@@ -77,20 +79,42 @@ import tachiyomi.presentation.core.screens.LoadingScreen
 import tachiyomi.source.local.isLocal
 
 @Composable
-fun LibraryTab() {
+fun LibraryTab(
+    // SY -->
+    collection: FavouritesTitlesRoute? = null,
+    collectionTitle: String? = null,
+    // SY <--
+) {
     val navigator = LocalNavigator.current
     val context = LocalContext.current
     val resultBus = LocalResultEventBus.current
     val scope = rememberCoroutineScope()
     val haptic = LocalHapticFeedback.current
 
-    val viewModel = metroViewModel<LibraryViewModel>()
-    val settingsViewModel = metroViewModel<LibrarySettingsViewModel>()
+    // SY -->
+    val viewModel = assistedMetroViewModel<LibraryViewModel, LibraryViewModel.Factory> { create(collection) }
+    val settingsViewModel = assistedMetroViewModel<LibrarySettingsViewModel, LibrarySettingsViewModel.Factory> {
+        create(collection?.list?.frequent)
+    }
+    // SY <--
     val state by viewModel.state.collectAsStateWithLifecycle()
 
     val snackbarHostState = remember { SnackbarHostState() }
 
-    val onClickRefresh: suspend (Category?) -> Boolean = { category ->
+    val onClickRefresh: suspend (Category?) -> Boolean = refresh@{ category ->
+        // SY -->
+        if (collection != null) {
+            val ids = state.libraryData.collectionMangaIds
+            val started = ids.isNotEmpty() && LibraryUpdateWorker.updateCollection(context.workManager, ids)
+            val message = when {
+                ids.isEmpty() -> MR.strings.information_no_entries_found
+                started -> SYMR.strings.favourites_updating_collection
+                else -> MR.strings.update_already_running
+            }
+            scope.launch { snackbarHostState.showSnackbar(context.stringResource(message)) }
+            return@refresh started
+        }
+        // SY <--
         // SY -->
         val started = LibraryUpdateWorker.startNow(
             workManager = context.workManager,
@@ -119,7 +143,9 @@ fun LibraryTab() {
 
     Scaffold(
         topBar = { scrollBehavior ->
-            val title = state.getToolbarTitle(
+            val title = /* SY --> */ collectionTitle?.let { name ->
+                LibraryToolbarTitle(name, state.activeCategory?.let(state::getItemCountForCategory))
+            } ?: /* SY <-- */ state.getToolbarTitle(
                 defaultTitle = stringResource(MR.strings.label_library),
                 defaultCategoryTitle = stringResource(MR.strings.label_default),
                 page = state.coercedActiveCategoryIndex,
@@ -133,7 +159,11 @@ fun LibraryTab() {
                 onClickInvertSelection = viewModel::invertSelection,
                 onClickFilter = viewModel::showSettingsDialog,
                 onClickRefresh = { scope.launch { onClickRefresh(state.activeCategory) } },
-                onClickGlobalUpdate = { scope.launch { onClickRefresh(null) } },
+                onClickGlobalUpdate = /* SY --> */ if (collection == null) {
+                    { scope.launch { onClickRefresh(null) } }
+                } else {
+                    null
+                }, /* SY <-- */
                 onClickOpenRandomManga = {
                     scope.launch {
                         val randomItem = viewModel.getRandomLibraryItemForCurrentCategory()
@@ -147,8 +177,10 @@ fun LibraryTab() {
                     }
                 },
                 // SY -->
+                navigateUp = if (collection != null) ({ navigator.pop() }) else null,
+                refreshTitle = if (collection == null) MR.strings.action_update_category else SYMR.strings.favourites_update_collection,
                 onClickOrganizeByTag = viewModel::openOrganizeByTagDialog.takeIf {
-                    state.groupType == LibraryGroup.BY_DEFAULT && state.activeCategory != null
+                    collection == null && state.groupType == LibraryGroup.BY_DEFAULT && state.activeCategory != null
                 },
                 onClickSyncNow = {
                     scope.launch {
@@ -159,8 +191,8 @@ fun LibraryTab() {
                         }
                     }
                 },
-                onClickSyncExh = viewModel::openFavoritesSyncDialog.takeIf { state.showSyncExh },
-                isSyncEnabled = state.isSyncEnabled,
+                onClickSyncExh = viewModel::openFavoritesSyncDialog.takeIf { collection == null && state.showSyncExh },
+                isSyncEnabled = collection == null && state.isSyncEnabled,
                 // SY <--
                 searchQuery = state.searchQuery,
                 onSearchQueryChange = viewModel::search,
@@ -193,6 +225,19 @@ fun LibraryTab() {
                     // SY <--
                 },
                 // SY -->
+                allSelectedStarred = state.selection.isNotEmpty() &&
+                    state.selection.all { state.libraryData.favoritesById[it]?.starred == true },
+                onClickStar = {
+                    val selectedIds = state.selection
+                    scope.launch {
+                        val removed = withContext(Dispatchers.IO) {
+                            context.appGraph.favouritesRepository.updateSelectionStars(selectedIds)
+                        }
+                        viewModel.clearSelection()
+                        val message = if (removed) SYMR.strings.favourites_manga_removed else SYMR.strings.favourites_manga_added
+                        snackbarHostState.showSnackbar(context.stringResource(message))
+                    }
+                },
                 onClickFullRefresh = {
                     val selectedIds = state.selection
                     scope.launch {
@@ -250,7 +295,8 @@ fun LibraryTab() {
                 LoadingScreen(Modifier.padding(contentPadding))
             }
 
-            state.searchQuery.isNullOrEmpty() && !state.hasActiveFilters && state.isLibraryEmpty -> {
+            /* SY --> */ collection == null && /* SY <-- */
+                state.searchQuery.isNullOrEmpty() && !state.hasActiveFilters && state.isLibraryEmpty -> {
                 val handler = LocalUriHandler.current
                 EmptyScreen(
                     stringRes = MR.strings.information_empty_library,
@@ -273,7 +319,9 @@ fun LibraryTab() {
                     contentPadding = contentPadding,
                     currentPage = state.coercedActiveCategoryIndex,
                     hasActiveFilters = state.hasActiveFilters,
-                    showPageTabs = state.showCategoryTabs || !state.searchQuery.isNullOrEmpty(),
+                    showPageTabs = /* SY --> */ collection == null && (/* SY <-- */
+                        state.showCategoryTabs || !state.searchQuery.isNullOrEmpty() /* SY --> */
+                        ) /* SY <-- */,
                     onChangeCurrentPage = viewModel::updateActiveCategoryIndex,
                     onClickManga = { navigator.push(MangaRoute(it)) },
                     onContinueReadingClicked = { it: LibraryManga ->
@@ -295,9 +343,11 @@ fun LibraryTab() {
                         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                     },
                     onRefresh = { onClickRefresh(state.activeCategory) },
-                    onGlobalSearchClicked = {
-                        navigator.push(GlobalSearchRoute(viewModel.state.value.searchQuery ?: ""))
-                    },
+                    onGlobalSearchClicked = /* SY --> */ if (collection == null) {
+                        { navigator.push(GlobalSearchRoute(viewModel.state.value.searchQuery ?: "")) }
+                    } else {
+                        null
+                    }, /* SY <-- */
                     getItemCountForCategory = { state.getItemCountForCategory(it) },
                     getDisplayMode = { viewModel.getDisplayMode() },
                     getColumnsForOrientation = { viewModel.getColumnsForOrientation(it) },
@@ -452,19 +502,25 @@ fun LibraryTab() {
         }
     }
 
-    LaunchedEffect(state.selectionMode, state.dialog) {
-        resultBus.sendResult(
-            result = ShowBottomNavEvent(!state.selectionMode),
-        )
-    }
-
-    LaunchedEffect(state.isLoading) {
-        if (!state.isLoading) {
-            (context as? MainActivity)?.ready = true
+    // SY -->
+    if (collection == null) {
+        // SY <--
+        LaunchedEffect(state.selectionMode, state.dialog) {
+            resultBus.sendResult(
+                result = ShowBottomNavEvent(!state.selectionMode),
+            )
         }
+
+        LaunchedEffect(state.isLoading) {
+            if (!state.isLoading) {
+                (context as? MainActivity)?.ready = true
+            }
+        }
+        // Lets startup be measured up to the library, not just its loading screen
+        ReportDrawnWhen { !state.isLoading }
+        // SY -->
     }
-    // Lets startup be measured up to the library, not just its loading screen
-    ReportDrawnWhen { !state.isLoading }
+    // SY <--
 
     // SY -->
     val recSearchState by viewModel.recommendationSearch.status.collectAsStateWithLifecycle()
@@ -491,13 +547,19 @@ fun LibraryTab() {
     }
     // SY <--
 
-    ResultEffect<LibrarySearchEvent> {
-        viewModel.search(it.query)
-    }
+    // SY -->
+    if (collection == null) {
+        // SY <--
+        ResultEffect<LibrarySearchEvent> {
+            viewModel.search(it.query)
+        }
 
-    ResultEffect<Unit>(resultKey = TopLevelRoute.Library.reselectEventKey) {
-        viewModel.showSettingsDialog()
+        ResultEffect<Unit>(resultKey = TopLevelRoute.Library.reselectEventKey) {
+            viewModel.showSettingsDialog()
+        }
+        // SY -->
     }
+    // SY <--
 }
 
 data class LibrarySearchEvent(val query: String)

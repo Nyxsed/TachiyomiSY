@@ -125,6 +125,30 @@ fun MangaScreen(
     }
 
     val successState = state as MangaViewModel.State.Success
+    // SY -->
+    val favouritesRepository = context.appGraph.favouritesRepository
+    val currentManga = successState.manga
+    val starred by remember(currentManga.source, currentManga.url) {
+        favouritesRepository.isStarred(currentManga)
+    }.collectAsStateWithLifecycle(initialValue = null)
+    val favouriteLabels by remember(favouritesRepository) { favouritesRepository.observeLabels() }
+        .collectAsStateWithLifecycle(initialValue = emptyList())
+    val favouriteTags = remember(favouriteLabels) {
+        favouriteLabels.filter { it.kind == "tag" }.mapTo(mutableSetOf()) { it.name }
+    }
+    val favouriteAuthors = remember(favouriteLabels) {
+        favouriteLabels.filter { it.kind == "author" }.mapTo(mutableSetOf()) { it.name }
+    }
+    val onToggleStar: (() -> Unit)? = if (currentManga.favorite) {
+        {
+            context.appGraph.appScope.launch(Dispatchers.IO) {
+                favouritesRepository.toggleStar(currentManga.id)
+            }
+        }
+    } else {
+        null
+    }
+    // SY <--
     val isHttpSource = remember { successState.source is HttpSource }
 
     LaunchedEffect(successState.manga, viewModel.source) {
@@ -240,6 +264,10 @@ fun MangaScreen(
         },
         onMergedSettingsClicked = viewModel::showEditMergedSettingsDialog,
         onMergeClicked = { openSmartSearch(navigator, successState.manga) },
+        starred = starred == true,
+        favouriteTags = favouriteTags,
+        favouriteAuthors = favouriteAuthors,
+        onToggleStar = onToggleStar,
         onMergeWithAnotherClicked = {
             mergeWithAnother(scope, navigator, context, successState.manga, smartSearchConfig, viewModel::smartSearchMerge)
         },

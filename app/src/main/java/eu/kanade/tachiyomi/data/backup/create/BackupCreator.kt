@@ -20,6 +20,7 @@ import eu.kanade.tachiyomi.data.backup.create.creators.SourcesBackupCreator
 import eu.kanade.tachiyomi.data.backup.models.Backup
 import eu.kanade.tachiyomi.data.backup.models.BackupCategory
 import eu.kanade.tachiyomi.data.backup.models.BackupExtensionStore
+import eu.kanade.tachiyomi.data.backup.models.BackupFavourites
 import eu.kanade.tachiyomi.data.backup.models.BackupFeed
 import eu.kanade.tachiyomi.data.backup.models.BackupManga
 import eu.kanade.tachiyomi.data.backup.models.BackupPreference
@@ -36,6 +37,7 @@ import okio.gzip
 import okio.sink
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.core.common.util.system.logcat
+import tachiyomi.data.manga.FavouritesRepository
 import tachiyomi.domain.backup.service.BackupPreferences
 import tachiyomi.domain.manga.interactor.GetFavorites
 import tachiyomi.domain.manga.interactor.GetMergedManga
@@ -63,6 +65,7 @@ class BackupCreator(
     private val sourcesBackupCreator: SourcesBackupCreator,
     private val backupFileValidator: BackupFileValidator,
     // SY -->
+    private val favouritesRepository: FavouritesRepository,
     private val savedSearchBackupCreator: SavedSearchBackupCreator,
     private val feedBackupCreator: FeedBackupCreator,
     private val sourceCategoriesBackupCreator: SourceCategoriesBackupCreator,
@@ -132,6 +135,11 @@ class BackupCreator(
                             backupSavedSearches = backupSavedSearches(options),
                             backupFeeds = backupFeeds(options),
                             backupSourceCategories = backupSourceCategories(options),
+                            backupFavourites = if (options.libraryEntries) {
+                                BackupFavourites.fromSnapshot(favouritesRepository.snapshot())
+                            } else {
+                                null
+                            },
                             // SY <--
                         ),
                     )

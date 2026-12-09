@@ -338,6 +338,8 @@ fun MangaListItem(
     isSelected: Boolean = false,
     coverAlpha: Float = 1f,
     onClickContinueReading: (() -> Unit)? = null,
+    /* SY --> */
+    coverBadgeEnd: @Composable (RowScope.() -> Unit)? = null, /* SY <-- */
 ) {
     Row(
         modifier = Modifier
@@ -350,12 +352,21 @@ fun MangaListItem(
             .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        MangaCover.Square(
-            modifier = Modifier
-                .fillMaxHeight()
-                .alpha(coverAlpha),
-            data = coverData,
-        )
+        // SY -->
+        Box(Modifier.fillMaxHeight()) {
+            // SY <--
+            MangaCover.Square(
+                modifier = Modifier
+                    .fillMaxHeight()
+                    .alpha(coverAlpha),
+                data = coverData,
+            )
+            // SY -->
+            if (coverBadgeEnd != null) {
+                BadgeGroup(modifier = Modifier.align(Alignment.TopEnd), content = coverBadgeEnd)
+            }
+        }
+        // SY <--
         Text(
             text = title,
             modifier = Modifier

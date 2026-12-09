@@ -151,6 +151,10 @@ fun MangaScreen(
     onRecommendClicked: () -> Unit,
     onMergedSettingsClicked: () -> Unit,
     onMergeClicked: () -> Unit,
+    starred: Boolean,
+    favouriteTags: Set<String>,
+    favouriteAuthors: Set<String>,
+    onToggleStar: (() -> Unit)?,
     onMergeWithAnotherClicked: () -> Unit,
     onOpenPagePreview: (Int) -> Unit,
     onMorePreviewsClicked: () -> Unit,
@@ -212,6 +216,10 @@ fun MangaScreen(
             onRecommendClicked = onRecommendClicked,
             onMergedSettingsClicked = onMergedSettingsClicked,
             onMergeClicked = onMergeClicked,
+            starred = starred,
+            favouriteTags = favouriteTags,
+            favouriteAuthors = favouriteAuthors,
+            onToggleStar = onToggleStar,
             onMergeWithAnotherClicked = onMergeWithAnotherClicked,
             onOpenPagePreview = onOpenPagePreview,
             onMorePreviewsClicked = onMorePreviewsClicked,
@@ -260,6 +268,10 @@ fun MangaScreen(
             onRecommendClicked = onRecommendClicked,
             onMergedSettingsClicked = onMergedSettingsClicked,
             onMergeClicked = onMergeClicked,
+            starred = starred,
+            favouriteTags = favouriteTags,
+            favouriteAuthors = favouriteAuthors,
+            onToggleStar = onToggleStar,
             onMergeWithAnotherClicked = onMergeWithAnotherClicked,
             onOpenPagePreview = onOpenPagePreview,
             onMorePreviewsClicked = onMorePreviewsClicked,
@@ -318,6 +330,10 @@ private fun MangaScreenSmallImpl(
     onRecommendClicked: () -> Unit,
     onMergedSettingsClicked: () -> Unit,
     onMergeClicked: () -> Unit,
+    starred: Boolean,
+    favouriteTags: Set<String>,
+    favouriteAuthors: Set<String>,
+    onToggleStar: (() -> Unit)?,
     onMergeWithAnotherClicked: () -> Unit,
     onOpenPagePreview: (Int) -> Unit,
     onMorePreviewsClicked: () -> Unit,
@@ -459,6 +475,7 @@ private fun MangaScreenSmallImpl(
                         contentType = MangaScreenItem.INFO_BOX,
                     ) {
                         MangaInfoBox(
+                            /* SY --> */ favouriteAuthors = favouriteAuthors, /* SY <-- */
                             isTabletUi = false,
                             appBarPadding = topPadding,
                             manga = state.manga,
@@ -487,6 +504,8 @@ private fun MangaScreenSmallImpl(
                             onEditCategory = onEditCategoryClicked,
                             // SY -->
                             onMergeClicked = onMergeClicked.takeUnless { state.showMergeInOverflow },
+                            starred = starred,
+                            onToggleStar = onToggleStar,
                             // SY <--
                         )
                     }
@@ -515,6 +534,7 @@ private fun MangaScreenSmallImpl(
                             defaultExpandState = state.isFromSource,
                             description = state.manga.description,
                             tagsProvider = { state.manga.genre },
+                            /* SY --> */ favouriteTags = favouriteTags, /* SY <-- */
                             notes = state.manga.notes,
                             onTagSearch = onTagSearch,
                             onCopyTagToClipboard = onCopyTagToClipboard,
@@ -633,6 +653,10 @@ fun MangaScreenLargeImpl(
     onRecommendClicked: () -> Unit,
     onMergedSettingsClicked: () -> Unit,
     onMergeClicked: () -> Unit,
+    starred: Boolean,
+    favouriteTags: Set<String>,
+    favouriteAuthors: Set<String>,
+    onToggleStar: (() -> Unit)?,
     onMergeWithAnotherClicked: () -> Unit,
     onOpenPagePreview: (Int) -> Unit,
     onMorePreviewsClicked: () -> Unit,
@@ -764,6 +788,7 @@ fun MangaScreenLargeImpl(
                             .padding(bottom = contentPadding.calculateBottomPadding()),
                     ) {
                         MangaInfoBox(
+                            /* SY --> */ favouriteAuthors = favouriteAuthors, /* SY <-- */
                             isTabletUi = true,
                             appBarPadding = contentPadding.calculateTopPadding(),
                             manga = state.manga,
@@ -786,6 +811,8 @@ fun MangaScreenLargeImpl(
                             onEditCategory = onEditCategoryClicked,
                             // SY -->
                             onMergeClicked = onMergeClicked.takeUnless { state.showMergeInOverflow },
+                            starred = starred,
+                            onToggleStar = onToggleStar,
                             // SY <--
                         )
                         // SY -->
@@ -800,6 +827,7 @@ fun MangaScreenLargeImpl(
                             defaultExpandState = true,
                             description = state.manga.description,
                             tagsProvider = { state.manga.genre },
+                            /* SY --> */ favouriteTags = favouriteTags, /* SY <-- */
                             notes = state.manga.notes,
                             onTagSearch = onTagSearch,
                             onCopyTagToClipboard = onCopyTagToClipboard,

@@ -62,6 +62,9 @@ import mihon.icons.materialsymbols.rounded.DoneAll
 import mihon.icons.materialsymbols.rounded.Download
 import mihon.icons.materialsymbols.rounded.MoreVert
 import mihon.icons.materialsymbols.rounded.RemoveDone
+import mihon.icons.sy.materialsymbols.SYMaterialSymbols
+import mihon.icons.sy.materialsymbols.rounded.Star
+import mihon.icons.sy.materialsymbols.roundedfilled.Star
 import mihon.presentation.core.util.isTabletUi
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
@@ -240,6 +243,8 @@ fun LibraryBottomActionMenu(
     onDeleteClicked: () -> Unit,
     onMigrateClicked: (() -> Unit)/* SY --> */?/* SY <-- */,
     // SY -->
+    onClickStar: () -> Unit,
+    allSelectedStarred: Boolean,
     onClickFullRefresh: () -> Unit,
     onClickCleanTitles: (() -> Unit)?,
     onClickCollectRecommendations: (() -> Unit)?,
@@ -330,6 +335,15 @@ fun LibraryBottomActionMenu(
                     onClick = onMarkAsReadClicked,
                 )
                 // SY -->
+                Button(
+                    title = stringResource(
+                        if (allSelectedStarred) SYMR.strings.favourites_remove_manga else SYMR.strings.favourites_add_manga,
+                    ),
+                    icon = if (allSelectedStarred) SYMaterialSymbols.RoundedFilled.Star else SYMaterialSymbols.Rounded.Star,
+                    toConfirm = false,
+                    onLongClick = {},
+                    onClick = onClickStar,
+                )
                 if (showOverflow) {
                     if (!moveMarkPrev) {
                         Button(
