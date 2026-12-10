@@ -1,0 +1,19 @@
+-- SY-specific file
+
+ALTER TABLE favourites_label RENAME TO favourites_label_legacy;
+
+CREATE TABLE favourites_label (
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    group_id TEXT NOT NULL DEFAULT '',
+    group_name TEXT,
+    require_all INTEGER NOT NULL DEFAULT 0,
+    excluded INTEGER NOT NULL DEFAULT 0,
+    referenced_group_id TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (kind, name, group_id, referenced_group_id)
+);
+
+INSERT INTO favourites_label (kind, name, group_id, group_name, require_all, excluded)
+SELECT kind, name, group_id, group_name, require_all, excluded FROM favourites_label_legacy;
+
+DROP TABLE favourites_label_legacy;

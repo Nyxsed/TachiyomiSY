@@ -17,7 +17,8 @@ CREATE TABLE favourites_label (
     group_name TEXT,
     require_all INTEGER AS Boolean NOT NULL DEFAULT 0,
     excluded INTEGER AS Boolean NOT NULL DEFAULT 0,
-    PRIMARY KEY (kind, name, group_id)
+    referenced_group_id TEXT NOT NULL DEFAULT '',
+    PRIMARY KEY (kind, name, group_id, referenced_group_id)
 );
 
 allManga:
@@ -71,12 +72,12 @@ SELECT * FROM favourites_label;
 addLabel:
 INSERT INTO favourites_label (kind, name)
 VALUES (:kind, :name)
-ON CONFLICT(kind, name, group_id) DO NOTHING;
+ON CONFLICT(kind, name, group_id, referenced_group_id) DO NOTHING;
 
 addGroupMember:
-INSERT INTO favourites_label (kind, name, group_id, group_name, require_all, excluded)
-VALUES (:kind, :name, :groupId, :groupName, :requireAll, :isExcluded)
-ON CONFLICT(kind, name, group_id) DO NOTHING;
+INSERT INTO favourites_label (kind, name, group_id, group_name, require_all, excluded, referenced_group_id)
+VALUES (:kind, :name, :groupId, :groupName, :requireAll, :isExcluded, :referencedGroupId)
+ON CONFLICT(kind, name, group_id, referenced_group_id) DO NOTHING;
 
 deleteLabels:
 DELETE FROM favourites_label WHERE kind = :kind AND name IN :names AND group_id = '';
@@ -87,5 +88,5 @@ DELETE FROM favourites_label WHERE kind = :kind AND group_id IN :groupIds AND gr
 addIncludedMembersAsLabels:
 INSERT INTO favourites_label (kind, name)
 SELECT kind, name FROM favourites_label
-WHERE kind = :kind AND group_id = :groupId AND group_id != '' AND excluded = 0
-ON CONFLICT(kind, name, group_id) DO NOTHING;
+WHERE kind = :kind AND group_id = :groupId AND group_id != '' AND excluded = 0 AND referenced_group_id = ''
+ON CONFLICT(kind, name, group_id, referenced_group_id) DO NOTHING;

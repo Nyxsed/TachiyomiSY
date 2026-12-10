@@ -48,6 +48,13 @@ class BackupStreamTest {
                 BackupFavourites.Label("tag", "Drama", "second-group", "Drama and action", requireAll = true),
                 BackupFavourites.Label("tag", "Action", "second-group", "Drama and action", requireAll = true),
                 BackupFavourites.Label("tag", "Comedy", "second-group", "Drama and action", requireAll = true, excluded = true),
+                BackupFavourites.Label(
+                    "tag",
+                    "Drama",
+                    "third-group",
+                    "Referenced drama",
+                    referencedGroupId = "tag-group",
+                ),
                 BackupFavourites.Label("author", "Yamada", "author-group", "Yamada"),
                 BackupFavourites.Label("author", "A. Yamada", "author-group", "Yamada"),
                 BackupFavourites.Label("author", "Tanaka"),

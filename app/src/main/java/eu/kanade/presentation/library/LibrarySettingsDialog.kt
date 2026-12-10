@@ -169,6 +169,18 @@ private fun ColumnScope.FilterPage(
         state = filterLewd,
         onClick = { viewModel.toggleFilter(LibraryPreferences::filterLewd) },
     )
+    val filterHasTags by viewModel.libraryPreferences.filterHasTags.collectAsState()
+    TriStateItem(
+        label = stringResource(SYMR.strings.entry_tags),
+        state = filterHasTags,
+        onClick = { viewModel.toggleFilter(LibraryPreferences::filterHasTags) },
+    )
+    val filterHasAuthor by viewModel.libraryPreferences.filterHasAuthor.collectAsState()
+    TriStateItem(
+        label = stringResource(MR.strings.author),
+        state = filterHasAuthor,
+        onClick = { viewModel.toggleFilter(LibraryPreferences::filterHasAuthor) },
+    )
     // SY <--
 
     val trackers by viewModel.trackersFlow.collectAsState()

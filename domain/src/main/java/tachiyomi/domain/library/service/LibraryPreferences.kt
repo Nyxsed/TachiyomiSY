@@ -14,6 +14,7 @@ import tachiyomi.domain.library.model.LibraryDisplayMode
 import tachiyomi.domain.library.model.LibraryGroup
 import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.model.TagCategoryRule
+import tachiyomi.domain.library.model.TagOrganizerViewState
 import tachiyomi.domain.manga.model.Manga
 
 // SY -->
@@ -38,6 +39,13 @@ class LibraryPreferences private constructor(
     fun tagCategoryRules(source: Category): Preference<Map<String, TagCategoryRule>> = preferenceStore.getObjectFromString(
         Preference.appStateKey("library_tag_category_rules_${source.id}_${source.uid}"),
         emptyMap(),
+        { Json.encodeToString(it) },
+        { Json.decodeFromString(it) },
+    )
+
+    fun tagOrganizerViewState(source: Category): Preference<TagOrganizerViewState> = preferenceStore.getObjectFromString(
+        Preference.appStateKey("library_tag_organizer_view_${source.id}_${source.uid}"),
+        TagOrganizerViewState(),
         { Json.encodeToString(it) },
         { Json.decodeFromString(it) },
     )
@@ -142,6 +150,16 @@ class LibraryPreferences private constructor(
     // SY -->
     val filterStarred: Preference<TriState> = preferenceStore.getEnum(
         listKey("pref_filter_library_starred"),
+        TriState.DISABLED,
+    )
+
+    val filterHasTags: Preference<TriState> = preferenceStore.getEnum(
+        listKey("pref_filter_library_has_tags"),
+        TriState.DISABLED,
+    )
+
+    val filterHasAuthor: Preference<TriState> = preferenceStore.getEnum(
+        listKey("pref_filter_library_has_author"),
         TriState.DISABLED,
     )
     // SY <--

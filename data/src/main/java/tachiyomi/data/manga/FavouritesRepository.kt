@@ -11,6 +11,7 @@ import tachiyomi.data.Favourites_manga
 import tachiyomi.data.subscribeToList
 import tachiyomi.data.subscribeToOneOrNull
 import tachiyomi.domain.manga.model.Manga
+import java.io.Serializable
 import java.util.UUID
 
 /**
@@ -30,8 +31,8 @@ class FavouritesRepository(private val database: Database) {
         ::Snapshot,
     )
 
-    private fun labels() = queries.labels { kind, name, groupId, groupName, requireAll, excluded ->
-        Label(kind, name, groupId.ifEmpty { null }, groupName, requireAll, excluded)
+    private fun labels() = queries.labels { kind, name, groupId, groupName, requireAll, excluded, referencedGroupId ->
+        Label(kind, name, groupId.ifEmpty { null }, groupName, requireAll, excluded, referencedGroupId.ifEmpty { null })
     }
 
     fun observeLabels() = labels().subscribeToList(Dispatchers.IO)
@@ -62,14 +63,14 @@ class FavouritesRepository(private val database: Database) {
         kind: String,
         groupId: String?,
         name: String,
-        included: List<String>,
-        excluded: List<String>,
+        included: List<Member>,
+        excluded: List<Member>,
         requireAll: Boolean,
     ) = database.transaction {
         val id = groupId ?: UUID.randomUUID().toString()
         queries.deleteGroups(kind, listOf(id))
-        included.forEach { queries.addGroupMember(kind, it, id, name, requireAll, false) }
-        excluded.forEach { queries.addGroupMember(kind, it, id, name, requireAll, true) }
+        included.forEach { queries.addGroupMember(kind, it.name, id, name, requireAll, false, it.referencedGroupId.orEmpty()) }
+        excluded.forEach { queries.addGroupMember(kind, it.name, id, name, requireAll, true, it.referencedGroupId.orEmpty()) }
     }
 
     suspend fun splitLabels(kind: String, groupId: String) = database.transaction {
@@ -91,7 +92,9 @@ class FavouritesRepository(private val database: Database) {
                 labels.forEach { queries.addLabel(kind, it.name) }
             } else {
                 queries.deleteGroups(kind, listOf(groupId))
-                labels.forEach { queries.addGroupMember(kind, it.name, groupId, it.groupName, it.requireAll, it.excluded) }
+                labels.forEach {
+                    queries.addGroupMember(kind, it.name, groupId, it.groupName, it.requireAll, it.excluded, it.referencedGroupId.orEmpty())
+                }
             }
         }
     }
@@ -108,5 +111,11 @@ class FavouritesRepository(private val database: Database) {
         val groupName: String? = null,
         val requireAll: Boolean = false,
         val excluded: Boolean = false,
+        val referencedGroupId: String? = null,
     )
+
+    data class Member(val name: String, val referencedGroupId: String? = null) : Serializable {
+        val key: String
+            get() = referencedGroupId?.let { "group/$it" } ?: "label/$name"
+    }
 }

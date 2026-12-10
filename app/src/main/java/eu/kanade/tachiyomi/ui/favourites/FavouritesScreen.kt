@@ -62,6 +62,7 @@ import mihon.icons.materialsymbols.rounded.Add
 import mihon.icons.materialsymbols.rounded.Book
 import mihon.icons.materialsymbols.rounded.Edit
 import mihon.icons.materialsymbols.rounded.Person
+import tachiyomi.data.manga.FavouritesRepository.Member
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.i18n.MR
@@ -193,7 +194,7 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
     var showPicker by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<FavouritesLabel>()) }
     var editingGroupId by rememberSaveable { mutableStateOf<String?>(null) }
-    var newGroupMembers by rememberSaveable { mutableStateOf<ArrayList<String>?>(null) }
+    var newGroupMembers by rememberSaveable { mutableStateOf<ArrayList<Member>?>(null) }
     val labels = remember(data, route) { data?.labels(route.kind, route.frequent).orEmpty() }
     val selection = labels.filter { label ->
         selected.any { if (label.groupId != null) it.groupId == label.groupId else it.groupId == null && it.name == label.name }
@@ -217,8 +218,13 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
                         modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 8.dp),
                         horizontalArrangement = Arrangement.End,
                     ) {
-                        if (selection.size >= 2) {
-                            TextButton(onClick = { newGroupMembers = ArrayList(selection.flatMap { it.members }.distinct()) }) {
+                        if (selection.size >= 2 && (!isTagList || selection.all { it.groupId == null || it.canBeReferenced })) {
+                            TextButton(
+                                onClick = {
+                                    val members = if (isTagList) selection.map { it.asMember } else selection.flatMap { it.members }
+                                    newGroupMembers = ArrayList(members.distinctBy { it.key })
+                                },
+                            ) {
                                 Text(mergeTitle)
                             }
                         }
@@ -259,7 +265,7 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
                         headlineContent = { Text(label.name) },
                         supportingContent = if (label.groupId != null) {
                             {
-                                val included = label.members.joinToString()
+                                val included = label.members.map { it.displayName() }.joinToString()
                                 Column {
                                     Text(
                                         if (isTagList) {
@@ -273,7 +279,10 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
                                     )
                                     if (label.excluded.isNotEmpty()) {
                                         Text(
-                                            stringResource(SYMR.strings.favourites_excluding, label.excluded.joinToString()),
+                                            stringResource(
+                                                SYMR.strings.favourites_excluding,
+                                                label.excluded.map { it.displayName() }.joinToString(),
+                                            ),
                                             maxLines = 2,
                                             overflow = TextOverflow.Ellipsis,
                                         )
@@ -328,13 +337,15 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
             ),
             names = data.allLabels(route.kind),
             added = data.addedLabels(route.kind),
+            groups = if (isTagList) data.referenceableGroups() else null,
             onDismiss = { showPicker = false },
-            onAdd = { names ->
+            onAdd = { members ->
+                val names = members.map { it.name }
                 graph.appScope.launch(Dispatchers.IO) { repository.addLabels(route.kind.key, names) }
                 showPicker = false
             },
-            onCreateGroup = { names ->
-                newGroupMembers = ArrayList(names)
+            onCreateGroup = { members ->
+                newGroupMembers = ArrayList(members)
                 showPicker = false
             },
         )
@@ -352,7 +363,11 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
                     editingGroupId = null
                     newGroupMembers = null
                 },
-                onOpenMember = { navigator.push(FavouritesTitlesRoute(route, it, individual = true)) },
+                onOpenMember = { member ->
+                    navigator.push(
+                        FavouritesTitlesRoute(route, member.name, member.referencedGroupId, individual = member.referencedGroupId == null),
+                    )
+                },
                 onSave = { name, included, excluded, requireAll ->
                     graph.appScope.launch(Dispatchers.IO) {
                         repository.saveGroup(route.kind.key, group.groupId, name, included, excluded, requireAll)
@@ -376,20 +391,26 @@ internal fun LabelPicker(
     title: String,
     names: List<String>,
     added: Set<String>,
+    groups: List<FavouritesLabel>? = null,
     onDismiss: () -> Unit,
-    onAdd: (Set<String>) -> Unit,
-    onCreateGroup: ((Set<String>) -> Unit)? = null,
+    onAdd: (List<Member>) -> Unit,
+    onCreateGroup: ((List<Member>) -> Unit)? = null,
 ) {
     var query by rememberSaveable { mutableStateOf("") }
     var showAll by rememberSaveable { mutableStateOf(false) }
+    var showGroups by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable { mutableStateOf(ArrayList<String>()) }
-    val allowedNames = remember(names) { names.toHashSet() }
-    val validSelection = remember(allowedNames, selected) { selected.intersect(allowedNames) }
-    val visible = remember(names, added, query, showAll) {
-        names.filter { (showAll || it !in added) && it.contains(query.trim(), ignoreCase = true) }
+    val tagOptions = remember(names) { names.map { Member(it) } }
+    val groupOptions = remember(groups) { groups.orEmpty().map { it.asMember } }
+    val groupDetails = remember(groups) { groups.orEmpty().associateBy { it.groupId } }
+    val options = remember(tagOptions, groupOptions) { (tagOptions + groupOptions).associateBy { it.key } }
+    val validSelection = remember(options, selected) { selected.mapNotNull(options::get) }
+    val visible = remember(tagOptions, groupOptions, added, query, showAll, showGroups) {
+        val list = if (showGroups) groupOptions else tagOptions
+        list.filter { (showGroups || showAll || it.name !in added) && it.name.contains(query.trim(), ignoreCase = true) }
     }
     val listState = rememberLazyListState()
-    LaunchedEffect(query, showAll) { listState.scrollToItem(0) }
+    LaunchedEffect(query, showAll, showGroups) { listState.scrollToItem(0) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(title) },
@@ -402,31 +423,57 @@ internal fun LabelPicker(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = !showAll,
-                        onClick = { showAll = false },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    ) {
-                        Text(stringResource(SYMR.strings.favourites_not_added))
-                    }
-                    SegmentedButton(
-                        selected = showAll,
-                        onClick = { showAll = true },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    ) {
-                        Text(stringResource(SYMR.strings.favourites_all_labels))
+                if (groups != null) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = !showGroups,
+                            onClick = { showGroups = false },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        ) {
+                            Text(stringResource(SYMR.strings.favourites_tags))
+                        }
+                        SegmentedButton(
+                            selected = showGroups,
+                            onClick = { showGroups = true },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        ) {
+                            Text(stringResource(SYMR.strings.favourites_groups))
+                        }
                     }
                 }
-                FastScrollLazyColumn(Modifier.heightIn(max = 280.dp), state = listState) {
+                if (!showGroups) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = !showAll,
+                            onClick = { showAll = false },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        ) {
+                            Text(stringResource(SYMR.strings.favourites_not_added))
+                        }
+                        SegmentedButton(
+                            selected = showAll,
+                            onClick = { showAll = true },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        ) {
+                            Text(stringResource(SYMR.strings.favourites_all_labels))
+                        }
+                    }
+                }
+                FastScrollLazyColumn(Modifier.heightIn(max = if (groups == null) 280.dp else 240.dp), state = listState) {
                     if (visible.isEmpty()) item { EmptyFavourites() }
-                    items(visible, key = { it }) { name ->
-                        val checked = name in selected
+                    items(visible, key = { it.key }) { member ->
+                        val checked = member.key in selected
+                        val details = groupDetails[member.referencedGroupId]
                         ListItem(
-                            headlineContent = { Text(name) },
+                            headlineContent = { Text(member.name) },
+                            supportingContent = if (details != null) {
+                                { Text(details.members.joinToString { it.name }, maxLines = 2, overflow = TextOverflow.Ellipsis) }
+                            } else {
+                                null
+                            },
                             trailingContent = { Checkbox(checked = checked, onCheckedChange = null) },
                             modifier = Modifier.clickable(role = Role.Checkbox) {
-                                selected = ArrayList(if (checked) selected - name else selected + name)
+                                selected = ArrayList(if (checked) selected - member.key else selected + member.key)
                             },
                         )
                     }
@@ -444,7 +491,7 @@ internal fun LabelPicker(
         },
         confirmButton = {
             TextButton(
-                enabled = validSelection.isNotEmpty(),
+                enabled = validSelection.isNotEmpty() && (onCreateGroup == null || validSelection.none { it.referencedGroupId != null }),
                 onClick = { onAdd(validSelection) },
             ) {
                 Text(stringResource(if (onCreateGroup == null) MR.strings.action_add else SYMR.strings.favourites_add_separately))
@@ -452,6 +499,13 @@ internal fun LabelPicker(
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) } },
     )
+}
+
+@Composable
+internal fun Member.displayName(): String = if (referencedGroupId == null) {
+    name
+} else {
+    stringResource(SYMR.strings.favourites_group_member, name)
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

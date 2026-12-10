@@ -12,13 +12,16 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.Button
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SegmentedButton
@@ -28,6 +31,8 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +40,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
@@ -44,6 +50,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import eu.kanade.presentation.components.AppBar
 import eu.kanade.presentation.components.TagActionsMenu
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import mihon.icons.materialsymbols.MaterialSymbols
@@ -51,6 +58,8 @@ import mihon.icons.materialsymbols.rounded.ArrowUpward
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.library.model.TagCategoryRule
+import tachiyomi.domain.library.model.TagOrganizerViewState
+import tachiyomi.domain.library.model.organizerTags
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
@@ -65,8 +74,10 @@ fun OrganizeByTagDialog(
     categories: List<Category>,
     libraryEntries: List<LibraryManga>,
     savedRules: Map<String, TagCategoryRule>,
+    savedViewState: TagOrganizerViewState,
     onDismissRequest: () -> Unit,
     onSaveRules: (Map<String, TagCategoryRule>) -> Unit,
+    onSaveViewState: (TagOrganizerViewState) -> Unit,
     onSearch: (String) -> Unit,
     onGlobalSearch: (String) -> Unit,
     onCopyTag: (String) -> Unit,
@@ -81,7 +92,6 @@ fun OrganizeByTagDialog(
         ),
     ) { mutableStateOf(savedRules) }
     var query by rememberSaveable(source.id) { mutableStateOf("") }
-    var showAllTags by rememberSaveable(source.id) { mutableStateOf(false) }
     var applying by remember { mutableStateOf(false) }
     var failed by remember { mutableStateOf(false) }
     val targets = remember(categories, source.id) {
@@ -90,14 +100,48 @@ fun OrganizeByTagDialog(
     val sourceEntries = remember(libraryEntries, source.id) {
         libraryEntries.filter { source.id in it.categories }
     }
-    val tagEntries = if (showAllTags) libraryEntries else sourceEntries
-    val tags = remember(tagEntries, rules.keys) {
-        val entryTags = tagEntries.flatMap { it.manga.genre.orEmpty() }.map(String::trim)
-        (entryTags + rules.keys).filter(String::isNotEmpty)
-            .distinctBy(String::lowercase)
-            .sortedWith(compareBy<String> { it.lowercase() !in rules }.then(String.CASE_INSENSITIVE_ORDER))
+    val categoryTags = remember(sourceEntries) { sourceEntries.organizerTags() }
+    val libraryTags = remember(libraryEntries) { libraryEntries.organizerTags() }
+    var viewState by remember { mutableStateOf(savedViewState) }
+    val showAllTags = viewState.showAllTags
+    val categoryListTags = remember(categoryTags, rules.keys) { categoryTags.sortedTags(rules.keys) }
+    val libraryListTags = remember(libraryTags, rules.keys) { libraryTags.sortedTags(rules.keys) }
+    val tags = if (showAllTags) libraryListTags else categoryListTags
+    val search = query.trim()
+    val visibleTags = remember(tags, search) { tags.filter { it.contains(search, ignoreCase = true) } }
+    val categoryListState = rememberTagListState(categoryListTags, viewState.category, targets.isEmpty())
+    val libraryListState = rememberTagListState(libraryListTags, viewState.library, targets.isEmpty())
+    val listState = when {
+        search.isNotEmpty() -> remember(showAllTags, search) { LazyListState() }
+        showAllTags -> libraryListState
+        else -> categoryListState
     }
-    val visibleTags = remember(tags, query) { tags.filter { it.contains(query.trim(), ignoreCase = true) } }
+
+    fun saveViewState(updated: TagOrganizerViewState) {
+        if (viewState == updated) return
+        viewState = updated
+        onSaveViewState(updated)
+    }
+
+    if (search.isEmpty()) {
+        fun savePosition(position: TagOrganizerViewState.ListPosition) {
+            val updated = if (showAllTags) {
+                viewState.copy(library = position.copy(knownTags = viewState.library.knownTags))
+            } else {
+                viewState.copy(category = position.copy(knownTags = viewState.category.knownTags))
+            }
+            saveViewState(updated)
+        }
+
+        LaunchedEffect(listState) {
+            snapshotFlow { if (listState.isScrollInProgress) null else listState.currentTagPosition() }
+                .filterNotNull()
+                .collect(::savePosition)
+        }
+        DisposableEffect(listState) {
+            onDispose { listState.currentTagPosition()?.let(::savePosition) }
+        }
+    }
     val moves = remember(sourceEntries, targets, rules) {
         val targetUids = targets.associate { it.id to it.uid }
         sourceEntries.mapNotNull { entry ->
@@ -121,13 +165,24 @@ fun OrganizeByTagDialog(
                     title = stringResource(SYMR.strings.library_organize_by_tag),
                     subtitle = if (source.isSystemCategory) stringResource(MR.strings.label_default) else source.name,
                     navigateUp = onDismissRequest.takeUnless { applying },
+                    actions = {
+                        IconButton(
+                            onClick = { scope.launch { listState.scrollToItem(0) } },
+                            enabled = !applying && listState.canScrollBackward,
+                        ) {
+                            Icon(
+                                imageVector = MaterialSymbols.Rounded.ArrowUpward,
+                                contentDescription = stringResource(SYMR.strings.library_organize_by_tag_scroll_to_top),
+                            )
+                        }
+                    },
                 )
                 SingleChoiceSegmentedButtonRow(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
                 ) {
                     SegmentedButton(
                         selected = !showAllTags,
-                        onClick = { showAllTags = false },
+                        onClick = { saveViewState(viewState.copy(showAllTags = false)) },
                         shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
                         enabled = !applying,
                     ) {
@@ -135,7 +190,7 @@ fun OrganizeByTagDialog(
                     }
                     SegmentedButton(
                         selected = showAllTags,
-                        onClick = { showAllTags = true },
+                        onClick = { saveViewState(viewState.copy(showAllTags = true)) },
                         shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
                         enabled = !applying,
                     ) {
@@ -152,6 +207,7 @@ fun OrganizeByTagDialog(
                 )
                 FastScrollLazyColumn(
                     modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 16.dp),
+                    state = listState,
                 ) {
                     if (targets.isEmpty()) {
                         item { Text(stringResource(SYMR.strings.library_organize_by_tag_no_categories)) }
@@ -270,6 +326,34 @@ fun OrganizeByTagDialog(
             }
         }
     }
+}
+
+private fun Map<String, String>.sortedTags(ruleTags: Set<String>): List<String> {
+    return (values + ruleTags.filterNot(::containsKey))
+        .sortedWith(compareBy<String> { it.lowercase() !in ruleTags }.then(String.CASE_INSENSITIVE_ORDER))
+}
+
+@Composable
+private fun rememberTagListState(
+    tags: List<String>,
+    position: TagOrganizerViewState.ListPosition,
+    hasLeadingMessage: Boolean,
+): LazyListState {
+    val index = remember { tags.indexOfFirst { it.lowercase() == position.tag } }
+    val firstTagIndex = if (hasLeadingMessage) 1 else 0
+    return rememberLazyListState(
+        initialFirstVisibleItemIndex = if (index >= 0) firstTagIndex + index else position.index,
+        initialFirstVisibleItemScrollOffset = position.offset,
+    )
+}
+
+private fun LazyListState.currentTagPosition(): TagOrganizerViewState.ListPosition? {
+    val index = firstVisibleItemIndex
+    val offset = firstVisibleItemScrollOffset
+    val firstItem = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index } ?: return null
+    if (index == 0 && offset == 0) return TagOrganizerViewState.ListPosition()
+    val tag = firstItem.key as? String ?: return null
+    return TagOrganizerViewState.ListPosition(tag, index, offset)
 }
 
 @Composable

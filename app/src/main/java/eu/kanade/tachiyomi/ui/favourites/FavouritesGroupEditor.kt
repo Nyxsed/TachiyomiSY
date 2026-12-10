@@ -29,6 +29,7 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.ArrowDownward
 import mihon.icons.materialsymbols.rounded.ArrowUpward
 import mihon.icons.materialsymbols.rounded.Close
+import tachiyomi.data.manga.FavouritesRepository.Member
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
@@ -43,18 +44,19 @@ internal fun FavouritesGroupEditor(
     data: FavouritesData,
     group: FavouritesLabel,
     onDismiss: () -> Unit,
-    onOpenMember: (String) -> Unit,
-    onSave: (String, List<String>, List<String>, Boolean) -> Unit,
+    onOpenMember: (Member) -> Unit,
+    onSave: (String, List<Member>, List<Member>, Boolean) -> Unit,
 ) {
     val isTagGroup = kind == FavouritesKind.TAGS
     var name by rememberSaveable { mutableStateOf(group.name) }
-    var included by rememberSaveable { mutableStateOf(ArrayList(group.members.sortedBy(String::lowercase))) }
+    var included by rememberSaveable { mutableStateOf(ArrayList(group.members.sortedBy { it.name.lowercase() })) }
     var excluded by rememberSaveable { mutableStateOf(ArrayList(group.excluded)) }
     var requireAll by rememberSaveable { mutableStateOf(group.requireAll) }
     var pickingExcluded by rememberSaveable { mutableStateOf<Boolean?>(null) }
 
     if (pickingExcluded != null) {
         val addToExcluded = pickingExcluded == true
+        val selectedKeys = (included + excluded).mapTo(mutableSetOf()) { it.key }
         LabelPicker(
             title = stringResource(
                 when {
@@ -63,14 +65,19 @@ internal fun FavouritesGroupEditor(
                     else -> SYMR.strings.favourites_add_authors
                 },
             ),
-            names = data.allLabels(kind).filterNot((included + excluded).toHashSet()::contains),
+            names = data.allLabels(kind).filterNot { Member(it).key in selectedKeys },
             added = data.addedLabels(kind),
+            groups = if (isTagGroup) {
+                data.referenceableGroups().filter { it.groupId != group.groupId && it.asMember.key !in selectedKeys }
+            } else {
+                null
+            },
             onDismiss = { pickingExcluded = null },
             onAdd = {
                 if (addToExcluded) {
-                    excluded = ArrayList((excluded + it).sortedBy(String::lowercase))
+                    excluded = ArrayList((excluded + it).sortedBy { member -> member.name.lowercase() })
                 } else {
-                    included = ArrayList((included + it).sortedBy(String::lowercase))
+                    included = ArrayList((included + it).sortedBy { member -> member.name.lowercase() })
                 }
                 pickingExcluded = null
             },
@@ -130,25 +137,33 @@ internal fun FavouritesGroupEditor(
                                 )
                             }
                         }
-                        items(members, key = { it }) { member ->
+                        items(members, key = { it.key }) { member ->
+                            val referenced = member.referencedGroupId?.let(data::tagGroup)
+                            val missing = member.referencedGroupId != null && referenced == null
+                            val shownMember = if (referenced == null) member else referenced.asMember
                             val onMove: (() -> Unit)? = if (isTagGroup) {
                                 {
                                     if (isExcluded) {
                                         excluded = ArrayList(excluded - member)
-                                        included = ArrayList((included + member).sortedBy(String::lowercase))
+                                        included = ArrayList((included + member).sortedBy { it.name.lowercase() })
                                     } else {
                                         included = ArrayList(included - member)
-                                        excluded = ArrayList((excluded + member).sortedBy(String::lowercase))
+                                        excluded = ArrayList((excluded + member).sortedBy { it.name.lowercase() })
                                     }
                                 }
                             } else {
                                 null
                             }
                             GroupMemberRow(
-                                member = member,
-                                count = data.labelCount(kind, member),
+                                member = if (missing) {
+                                    stringResource(SYMR.strings.favourites_missing_group, member.name)
+                                } else {
+                                    shownMember.displayName()
+                                },
+                                count = data.memberCount(kind, member),
                                 isExcluded = isExcluded,
-                                onOpen = { onOpenMember(member) },
+                                canOpen = !missing,
+                                onOpen = { onOpenMember(shownMember) },
                                 onMove = onMove,
                                 onRemove = {
                                     if (isExcluded) {
@@ -180,13 +195,14 @@ private fun GroupMemberRow(
     member: String,
     count: Int,
     isExcluded: Boolean,
+    canOpen: Boolean,
     onOpen: () -> Unit,
     onMove: (() -> Unit)?,
     onRemove: () -> Unit,
 ) {
     ListItem(
         headlineContent = { Text(member) },
-        modifier = Modifier.clickable(onClick = onOpen),
+        modifier = Modifier.clickable(enabled = canOpen, onClick = onOpen),
         trailingContent = {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(count.toString())

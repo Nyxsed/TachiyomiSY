@@ -80,4 +80,52 @@ class FavouritesDataTest {
             "Drama" to listOf(1L, 3L, 4L, 5L),
         )
     }
+
+    @Test
+    fun `group references use current source rules and act as one condition`() {
+        val library = listOf(
+            listOf("Drama", "Comedy"),
+            listOf("drama", "Parody", "Shonen"),
+            listOf("Драма", "Parody"),
+            listOf("Drama", "Comedy", "Romance"),
+            listOf("ДРАМА", "Comedy", "Horror"),
+            listOf("Drama", "Comedy", "Horror", "Medical"),
+            listOf("Comedy"),
+            listOf("Dorama", "Parody"),
+        ).mapIndexed { index, tags ->
+            Manga.create().copy(id = index + 1L, ogTitle = "Title ${index + 1}", ogGenre = tags)
+        }
+        val labels = listOf(
+            Label("tag", "Drama", "drama", "Drama aliases"),
+            Label("tag", "drama", "drama", "Drama aliases"),
+            Label("tag", "Драма", "drama", "Drama aliases"),
+            Label("tag", "ДРАМА", "drama", "Drama aliases"),
+            Label("tag", "Romance", "drama", "Drama aliases", excluded = true),
+            Label("tag", "Comedy", "funny", "Comedy aliases"),
+            Label("tag", "Parody", "funny", "Comedy aliases"),
+            Label("tag", "Horror", "scary", "Scary"),
+            Label("tag", "Medical", "scary", "Scary", excluded = true),
+            Label("tag", "Old drama group name", "mixed", "Drama and comedy", requireAll = true, referencedGroupId = "drama"),
+            Label("tag", "Comedy aliases", "mixed", "Drama and comedy", requireAll = true, referencedGroupId = "funny"),
+            Label("tag", "Shonen", "mixed", "Drama and comedy", requireAll = true, excluded = true),
+            Label("tag", "Scary", "mixed", "Drama and comedy", requireAll = true, excluded = true, referencedGroupId = "scary"),
+            Label("tag", "Drama aliases", "either", "Drama or comedy", referencedGroupId = "drama"),
+            Label("tag", "Comedy", "either", "Drama or comedy"),
+            Label("tag", "Scary", "either", "Drama or comedy", excluded = true, referencedGroupId = "scary"),
+        )
+        val data = FavouritesData(library, FavouritesRepository.Snapshot(emptyList(), labels))
+        val mixed = requireNotNull(data.tagGroup("mixed"))
+        mixed.manga.map { it.manga.id } shouldBe listOf(1L, 3L, 6L)
+        mixed.members.map { it.name } shouldBe listOf("Comedy aliases", "Drama aliases")
+        requireNotNull(data.tagGroup("either")).manga.map { it.manga.id } shouldBe listOf(1L, 2L, 3L, 4L, 6L, 7L)
+        data.referenceableGroups().map { it.groupId } shouldBe listOf("funny", "drama", "scary")
+        data.addedLabels(FavouritesKind.TAGS).contains("Old drama group name") shouldBe false
+
+        val updated = labels + Label("tag", "Dorama", "drama", "Drama aliases")
+        val refreshed = FavouritesData(library, FavouritesRepository.Snapshot(emptyList(), updated))
+        requireNotNull(refreshed.tagGroup("mixed")).manga.map { it.manga.id } shouldBe listOf(1L, 3L, 6L, 8L)
+
+        val removed = FavouritesData(library, FavouritesRepository.Snapshot(emptyList(), labels.filterNot { it.groupId == "drama" }))
+        requireNotNull(removed.tagGroup("mixed")).manga shouldBe emptyList()
+    }
 }

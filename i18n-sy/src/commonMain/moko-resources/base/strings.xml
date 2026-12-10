@@ -712,6 +712,7 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="library_organize_by_tag_current_tab">Current tab</string>
     <string name="library_organize_by_tag_entire_library">Entire library</string>
     <string name="library_organize_by_tag_search">Find a tag</string>
+    <string name="library_organize_by_tag_scroll_to_top">Scroll to top</string>
     <string name="library_organize_by_tag_keep">No destination</string>
     <string name="library_organize_by_tag_no_categories">Create a destination category to organize this tab.</string>
     <string name="library_organize_by_tag_no_tags">No tagged entries in this category.</string>
@@ -739,6 +740,9 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="favourites_merge_tags">Merge tags</string>
     <string name="favourites_split_tags">Split group</string>
     <string name="favourites_group_name">Group name</string>
+    <string name="favourites_groups">Groups</string>
+    <string name="favourites_group_member">Group: %1$s</string>
+    <string name="favourites_missing_group">Missing group: %1$s</string>
     <string name="favourites_section_title">%1$s · %2$s</string>
     <string name="favourites_all_time">All time</string>
     <string name="favourites_empty">No entries yet</string>

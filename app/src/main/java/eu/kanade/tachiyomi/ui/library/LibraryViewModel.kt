@@ -105,6 +105,8 @@ import tachiyomi.domain.library.model.LibraryGroup
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.library.model.LibrarySort
 import tachiyomi.domain.library.model.TagCategoryRule
+import tachiyomi.domain.library.model.TagOrganizerViewState
+import tachiyomi.domain.library.model.organizerTags
 import tachiyomi.domain.library.model.sort
 import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.interactor.GetLibraryManga
@@ -213,6 +215,8 @@ class LibraryViewModel(
             // SY -->
             prefs.filterLewd,
             prefs.filterStarred,
+            prefs.filterHasTags,
+            prefs.filterHasAuthor,
             // SY <--
             *trackFilters.values.toTypedArray(),
         )
@@ -451,7 +455,9 @@ class LibraryViewModel(
                 filterFnTracking(it) &&
                 // SY -->
                 filterFnLewd(it) &&
-                applyFilter(preferences.filterStarred) { it.starred }
+                applyFilter(preferences.filterStarred) { it.starred } &&
+                applyFilter(preferences.filterHasTags) { it.libraryManga.manga.genre.orEmpty().any(String::isNotBlank) } &&
+                applyFilter(preferences.filterHasAuthor) { LibraryGroup.authorNames(it.libraryManga.manga.author).isNotEmpty() }
             // SY <--
         }
     }
@@ -646,6 +652,8 @@ class LibraryViewModel(
             // SY -->
             libraryPreferences.filterLewd.changes(),
             libraryPreferences.filterStarred.changes(),
+            libraryPreferences.filterHasTags.changes(),
+            libraryPreferences.filterHasAuthor.changes(),
             // SY <--
         ) {
             ItemPreferences(
@@ -664,6 +672,8 @@ class LibraryViewModel(
                 // SY -->
                 filterLewd = it[12] as TriState,
                 filterStarred = it[13] as TriState,
+                filterHasTags = it[14] as TriState,
+                filterHasAuthor = it[15] as TriState,
                 // SY <--
             )
         }
@@ -1262,6 +1272,7 @@ class LibraryViewModel(
         data class OrganizeByTag(
             val source: Category,
             val savedRules: Map<String, TagCategoryRule>,
+            val savedViewState: TagOrganizerViewState,
         ) : Dialog
         data object SyncFavoritesWarning : Dialog
         data object SyncFavoritesConfirm : Dialog
@@ -1414,7 +1425,32 @@ class LibraryViewModel(
         val currentState = state.value
         if (currentState.groupType != LibraryGroup.BY_DEFAULT) return
         val source = currentState.activeCategory ?: return
-        dialog.update { Dialog.OrganizeByTag(source, libraryPreferences.tagCategoryRules(source).get()) }
+        val entries = currentState.libraryData.unfilteredFavorites.map { it.libraryManga }
+        val preference = libraryPreferences.tagOrganizerViewState(source)
+        val saved = preference.get()
+        val viewState = saved.copy(
+            category = saved.category.withCurrentTags(entries.filter { source.id in it.categories }.organizerTags().keys),
+            library = saved.library.withCurrentTags(entries.organizerTags().keys),
+        )
+        if (viewState != saved) preference.set(viewState)
+        dialog.update {
+            Dialog.OrganizeByTag(
+                source,
+                libraryPreferences.tagCategoryRules(source).get(),
+                viewState,
+            )
+        }
+    }
+
+    fun saveTagOrganizerViewState(source: Category, viewState: TagOrganizerViewState) {
+        libraryPreferences.tagOrganizerViewState(source).set(viewState)
+        dialog.update { current ->
+            if (current is Dialog.OrganizeByTag && current.source == source) {
+                current.copy(savedViewState = viewState)
+            } else {
+                current
+            }
+        }
     }
 
     fun saveTagCategoryRules(source: Category, rules: Map<String, TagCategoryRule>) {
@@ -1472,6 +1508,8 @@ class LibraryViewModel(
         // SY -->
         val filterLewd: TriState,
         val filterStarred: TriState,
+        val filterHasTags: TriState,
+        val filterHasAuthor: TriState,
         // SY <--
     )
 

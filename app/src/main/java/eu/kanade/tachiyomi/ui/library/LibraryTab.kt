@@ -403,8 +403,10 @@ fun LibraryTab(
                 categories = state.libraryData.categories,
                 libraryEntries = libraryEntries,
                 savedRules = dialog.savedRules,
+                savedViewState = dialog.savedViewState,
                 onDismissRequest = onDismissRequest,
                 onSaveRules = { viewModel.saveTagCategoryRules(dialog.source, it) },
+                onSaveViewState = { viewModel.saveTagOrganizerViewState(dialog.source, it) },
                 onSearch = { tag ->
                     onDismissRequest()
                     viewModel.search(tag)

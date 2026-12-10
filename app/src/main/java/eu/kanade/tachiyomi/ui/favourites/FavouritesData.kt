@@ -11,6 +11,8 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.serialization.Serializable
 import mihon.app.di.appGraph
 import tachiyomi.data.manga.FavouritesRepository
+import tachiyomi.data.manga.FavouritesRepository.Label
+import tachiyomi.data.manga.FavouritesRepository.Member
 import tachiyomi.domain.library.model.LibraryGroup
 import tachiyomi.domain.manga.model.Manga
 
@@ -39,13 +41,16 @@ internal data class FavouritesManga(val manga: Manga, val starred: Boolean, val 
 
 internal data class FavouritesLabel(
     val name: String,
-    val members: List<String>,
+    val members: List<Member>,
     val manga: List<FavouritesManga>,
     val groupId: String? = null,
-    val excluded: List<String> = emptyList(),
+    val excluded: List<Member> = emptyList(),
     val requireAll: Boolean = false,
 ) {
     val visits = manga.sumOf { it.visits }
+    val asMember = Member(name, groupId)
+    val canBeReferenced = groupId != null && !requireAll && members.isNotEmpty() &&
+        members.none { it.referencedGroupId != null } && excluded.none { it.referencedGroupId != null }
 }
 
 internal class FavouritesData(library: List<Manga>, snapshot: FavouritesRepository.Snapshot) {
@@ -57,6 +62,8 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
     private val tags = indexBy { it.genre.orEmpty() }
     private val authors = indexBy { LibraryGroup.authorNames(it.author) }
     private val savedLabels = snapshot.labels.groupBy { it.kind }
+    private val savedTags = savedGroups(FavouritesKind.TAGS)
+    private val savedAuthors = savedGroups(FavouritesKind.AUTHORS)
 
     val starredManga = manga.filter { it.starred }
     val frequentManga = manga.filter { it.visits > 0 }.sortedByDescending { it.visits }
@@ -64,16 +71,21 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
     fun labels(kind: FavouritesKind, frequent: Boolean): List<FavouritesLabel> {
         val titlesByLabel = index(kind)
         if (!frequent) {
-            return savedGroups(kind).sortedWith(compareByDescending<FavouritesLabel> { it.groupId != null }.thenBy { it.name.lowercase() })
+            val saved = when (kind) {
+                FavouritesKind.TAGS -> savedTags
+                FavouritesKind.AUTHORS -> savedAuthors
+                FavouritesKind.MANGA -> emptyList()
+            }
+            return saved.sortedWith(compareByDescending<FavouritesLabel> { it.groupId != null }.thenBy { it.name.lowercase() })
         }
         val authorGroups = if (kind == FavouritesKind.AUTHORS) {
-            savedGroups(kind).filter { it.groupId != null }
+            savedAuthors.filter { it.groupId != null }
         } else {
             emptyList()
         }
-        val groupedNames = authorGroups.flatMapTo(mutableSetOf()) { it.members }
+        val groupedNames = authorGroups.flatMapTo(mutableSetOf()) { group -> group.members.map { it.name } }
         val individuals = titlesByLabel.filterKeys { it !in groupedNames }.map { (name, titles) ->
-            FavouritesLabel(name, listOf(name), titles)
+            FavouritesLabel(name, listOf(Member(name)), titles)
         }
         return (authorGroups + individuals)
             .map { label -> label.copy(manga = label.manga.filter { it.visits > 0 }) }
@@ -83,33 +95,71 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
 
     private fun savedGroups(kind: FavouritesKind): List<FavouritesLabel> {
         val titlesByLabel = index(kind)
-        return savedLabels[kind.key].orEmpty()
-            .groupBy { label -> label.groupId to label.name.takeIf { label.groupId == null } }
-            .values.map { labels ->
-                val first = labels.first()
-                val (excludedLabels, includedLabels) = labels.partition { it.excluded }
-                val members = includedLabels.map { it.name }.sortedBy { it.lowercase() }
-                val excluded = excludedLabels.map { it.name }.sortedBy { it.lowercase() }
-                val excludedIds = excluded.flatMap { titlesByLabel[it].orEmpty() }.mapTo(mutableSetOf()) { it.manga.id }
-                val titlesByMember = members.map { titlesByLabel[it].orEmpty() }
-                val titles = if (first.requireAll && titlesByMember.isNotEmpty()) {
-                    val remainingMemberIds = titlesByMember.drop(1).map { titles -> titles.mapTo(mutableSetOf()) { it.manga.id } }
-                    titlesByMember.first().filter { title -> remainingMemberIds.all { title.manga.id in it } }
+        val (individuals, grouped) = savedLabels[kind.key].orEmpty().partition { it.groupId == null }
+        val groups = grouped.groupBy { requireNotNull(it.groupId) }
+        val matchesByGroup = mutableMapOf<String, List<FavouritesManga>?>()
+
+        fun matchesForGroup(id: String): List<FavouritesManga>? {
+            val rows = groups[id] ?: return emptyList()
+            if (id in matchesByGroup) return matchesByGroup[id]
+            // A reference cycle invalidates the group rather than dropping one of its conditions.
+            matchesByGroup[id] = null
+            val matches = matchingTitles(rows) { row ->
+                val referencedGroupId = row.referencedGroupId
+                if (referencedGroupId == null) {
+                    titlesByLabel[row.name].orEmpty()
                 } else {
-                    titlesByMember.flatten().distinctBy { it.manga.id }
+                    matchesForGroup(referencedGroupId)
                 }
-                FavouritesLabel(
-                    name = first.groupName ?: first.name,
-                    members = members,
-                    manga = titles.filterNot { it.manga.id in excludedIds }.sortedBy { it.manga.title.lowercase() },
-                    groupId = first.groupId,
-                    excluded = excluded,
-                    requireAll = first.requireAll,
-                )
             }
+            matchesByGroup[id] = matches
+            return matches
+        }
+
+        fun Label.toMember(): Member {
+            val referencedName = referencedGroupId?.let { groups[it]?.first()?.groupName }
+            return Member(referencedName ?: name, referencedGroupId)
+        }
+
+        val namedGroups = groups.map { (id, rows) ->
+            val first = rows.first()
+            val (excluded, included) = rows.partition { it.excluded }
+            FavouritesLabel(
+                name = first.groupName ?: first.name,
+                members = included.map { it.toMember() }.sortedBy { it.name.lowercase() },
+                manga = matchesForGroup(id).orEmpty(),
+                groupId = id,
+                excluded = excluded.map { it.toMember() }.sortedBy { it.name.lowercase() },
+                requireAll = first.requireAll,
+            )
+        }
+        return namedGroups + individuals.map { FavouritesLabel(it.name, listOf(Member(it.name)), titlesByLabel[it.name].orEmpty()) }
     }
 
-    fun labelCount(kind: FavouritesKind, name: String): Int = index(kind)[name].orEmpty().size
+    private fun matchingTitles(
+        rows: List<Label>,
+        findTitles: (Label) -> List<FavouritesManga>?,
+    ): List<FavouritesManga>? {
+        val (excluded, included) = rows.partition { it.excluded }
+        val includedMatches = included.map { findTitles(it) ?: return null }
+        val excludedIds = excluded.flatMap { findTitles(it) ?: return null }.mapTo(mutableSetOf()) { it.manga.id }
+        val titles = if (rows.first().requireAll && includedMatches.isNotEmpty()) {
+            val remainingMemberIds = includedMatches.drop(1).map { titles -> titles.mapTo(mutableSetOf()) { it.manga.id } }
+            includedMatches.first().filter { title -> remainingMemberIds.all { title.manga.id in it } }
+        } else {
+            includedMatches.flatten().distinctBy { it.manga.id }
+        }
+        return titles.filterNot { it.manga.id in excludedIds }.sortedBy { it.manga.title.lowercase() }
+    }
+
+    fun referenceableGroups(): List<FavouritesLabel> = savedTags.filter { it.canBeReferenced }.sortedBy { it.name.lowercase() }
+
+    fun tagGroup(id: String): FavouritesLabel? = savedTags.firstOrNull { it.groupId == id }
+
+    fun memberCount(kind: FavouritesKind, member: Member): Int {
+        val id = member.referencedGroupId
+        return if (id == null) index(kind)[member.name].orEmpty().size else tagGroup(id)?.manga.orEmpty().size
+    }
 
     fun allLabels(kind: FavouritesKind): List<String> = (index(kind).keys + addedLabels(kind)).sortedBy { it.lowercase() }
 
@@ -122,7 +172,9 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
         }?.manga.orEmpty()
     }
 
-    fun addedLabels(kind: FavouritesKind): Set<String> = savedLabels[kind.key].orEmpty().mapTo(mutableSetOf()) { it.name }
+    fun addedLabels(kind: FavouritesKind): Set<String> = savedLabels[kind.key].orEmpty()
+        .filter { it.referencedGroupId == null }
+        .mapTo(mutableSetOf()) { it.name }
 
     private fun index(kind: FavouritesKind) = if (kind == FavouritesKind.TAGS) tags else authors
 
