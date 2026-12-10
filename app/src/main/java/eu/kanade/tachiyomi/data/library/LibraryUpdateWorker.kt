@@ -317,7 +317,7 @@ class LibraryUpdateWorker(private val context: Context, workerParams: WorkerPara
                         libraryManga
                     } else {
                         libraryManga.filter { (manga) ->
-                            val authors = LibraryGroup.authorNames(manga.author)
+                            val authors = LibraryGroup.creatorNames(manga)
                             if (groupExtra.isEmpty()) authors.isEmpty() else groupExtra in authors
                         }
                     }

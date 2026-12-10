@@ -457,7 +457,7 @@ class LibraryViewModel(
                 filterFnLewd(it) &&
                 applyFilter(preferences.filterStarred) { it.starred } &&
                 applyFilter(preferences.filterHasTags) { it.libraryManga.manga.genre.orEmpty().any(String::isNotBlank) } &&
-                applyFilter(preferences.filterHasAuthor) { LibraryGroup.authorNames(it.libraryManga.manga.author).isNotEmpty() }
+                applyFilter(preferences.filterHasAuthor) { LibraryGroup.creatorNames(it.libraryManga.manga).isNotEmpty() }
             // SY <--
         }
     }
@@ -1368,7 +1368,7 @@ class LibraryViewModel(
             LibraryGroup.BY_AUTHOR -> {
                 val itemsByAuthor = mutableMapOf<String?, MutableList<LibraryItem>>()
                 forEach { item ->
-                    val authors = LibraryGroup.authorNames(item.libraryManga.manga.author)
+                    val authors = LibraryGroup.creatorNames(item.libraryManga.manga)
                     for (author in authors.ifEmpty { listOf(null) }) {
                         itemsByAuthor.getOrPut(author) { mutableListOf() }.add(item)
                     }

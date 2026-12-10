@@ -42,6 +42,7 @@ fun LibraryToolbar(
     navigateUp: (() -> Unit)?,
     refreshTitle: StringResource,
     onClickOrganizeByTag: (() -> Unit)?,
+    onClickFindDuplicates: (() -> Unit)?,
     onClickSyncNow: () -> Unit,
     onClickSyncExh: (() -> Unit)?,
     isSyncEnabled: Boolean,
@@ -69,6 +70,7 @@ fun LibraryToolbar(
         navigateUp = navigateUp,
         refreshTitle = refreshTitle,
         onClickOrganizeByTag = onClickOrganizeByTag,
+        onClickFindDuplicates = onClickFindDuplicates,
         onClickSyncNow = onClickSyncNow,
         onClickSyncExh = onClickSyncExh,
         isSyncEnabled = isSyncEnabled,
@@ -91,6 +93,7 @@ private fun LibraryRegularToolbar(
     navigateUp: (() -> Unit)?,
     refreshTitle: StringResource,
     onClickOrganizeByTag: (() -> Unit)?,
+    onClickFindDuplicates: (() -> Unit)?,
     onClickSyncNow: () -> Unit,
     onClickSyncExh: (() -> Unit)?,
     isSyncEnabled: Boolean,
@@ -153,6 +156,14 @@ private fun LibraryRegularToolbar(
                             AppBar.OverflowAction(
                                 title = stringResource(SYMR.strings.library_organize_by_tag),
                                 onClick = onClickOrganizeByTag,
+                            ),
+                        )
+                    }
+                    if (onClickFindDuplicates != null) {
+                        add(
+                            AppBar.OverflowAction(
+                                title = stringResource(SYMR.strings.library_find_duplicates),
+                                onClick = onClickFindDuplicates,
                             ),
                         )
                     }

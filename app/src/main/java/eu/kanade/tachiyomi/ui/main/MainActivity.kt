@@ -69,6 +69,7 @@ import eu.kanade.presentation.components.AppStateBanners
 import eu.kanade.presentation.components.DownloadedOnlyBannerBackgroundColor
 import eu.kanade.presentation.components.IncognitoModeBannerBackgroundColor
 import eu.kanade.presentation.components.IndexingBannerBackgroundColor
+import eu.kanade.presentation.library.LibraryDuplicatesRoute
 import eu.kanade.presentation.more.AppMigratingScreen
 import eu.kanade.presentation.more.settings.screen.ConfigureExhDialog
 import eu.kanade.presentation.more.settings.screen.about.WhatsNewDialog
@@ -76,6 +77,7 @@ import eu.kanade.presentation.more.settings.screen.browse.ExtensionStoreDeepLink
 import eu.kanade.presentation.more.settings.screen.openSettings
 import eu.kanade.tachiyomi.BuildConfig
 import eu.kanade.tachiyomi.data.download.DownloadCache
+import eu.kanade.tachiyomi.data.library.LibraryDuplicatesWorker
 import eu.kanade.tachiyomi.data.notification.NotificationReceiver
 import eu.kanade.tachiyomi.extension.ExtensionManager
 import eu.kanade.tachiyomi.ui.base.activity.BaseActivity
@@ -623,6 +625,12 @@ class MainActivity : BaseActivity() {
         }
 
         val tabToOpen = when (intent.action) {
+            // SY -->
+            LibraryDuplicatesWorker.ACTION_OPEN -> {
+                if (!navigator.popTo { it == LibraryDuplicatesRoute }) navigator.push(LibraryDuplicatesRoute)
+                null
+            }
+            // SY <--
             Constants.SHORTCUT_LIBRARY -> TabEvent.Library()
             Constants.SHORTCUT_MANGA -> {
                 val idToOpen = intent.extras?.getLong(Constants.MANGA_EXTRA) ?: return false

@@ -9,6 +9,7 @@ import eu.kanade.tachiyomi.util.system.buildNotificationChannel
 import eu.kanade.tachiyomi.util.system.buildNotificationChannelGroup
 import tachiyomi.core.common.i18n.stringResource
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.sy.SYMR
 
 /**
  * Class to manage the basic information of all the notifications used in the app.
@@ -35,6 +36,9 @@ object Notifications {
     const val CHANNEL_LIBRARY_EHENTAI = "library_ehentai_channel"
     const val ID_EHENTAI_PROGRESS = -199
     const val ID_EHENTAI_ERROR = -198
+    const val CHANNEL_LIBRARY_DUPLICATES = "library_duplicates_channel"
+    const val ID_LIBRARY_DUPLICATES_PROGRESS = -104
+    const val ID_LIBRARY_DUPLICATES_RESULT = -105
     // SY <--
 
     /**
@@ -136,6 +140,13 @@ object Notifications {
                     setGroup(GROUP_LIBRARY)
                     setShowBadge(false)
                 },
+                // SY -->
+                buildNotificationChannel(CHANNEL_LIBRARY_DUPLICATES, IMPORTANCE_LOW) {
+                    setName(context.stringResource(SYMR.strings.library_find_duplicates))
+                    setGroup(GROUP_LIBRARY)
+                    setShowBadge(false)
+                },
+                // SY <--
                 buildNotificationChannel(CHANNEL_NEW_CHAPTERS, IMPORTANCE_DEFAULT) {
                     setName(context.stringResource(MR.strings.channel_new_chapters))
                 },

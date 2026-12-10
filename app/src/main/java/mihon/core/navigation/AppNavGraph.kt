@@ -2,6 +2,8 @@ package mihon.core.navigation
 
 import androidx.navigation3.runtime.EntryProviderScope
 import androidx.navigation3.runtime.NavKey
+import eu.kanade.presentation.library.LibraryDuplicatesRoute
+import eu.kanade.presentation.library.LibraryDuplicatesScreen
 import eu.kanade.presentation.more.settings.screen.SettingsAdvancedScreen
 import eu.kanade.presentation.more.settings.screen.SettingsAppearanceScreen
 import eu.kanade.presentation.more.settings.screen.SettingsBrowseScreen
@@ -81,6 +83,7 @@ fun EntryProviderScope<NavKey>.appEntries() {
     // SY -->
     entry<FavouritesListRoute> { FavouritesListScreen(it) }
     entry<FavouritesTitlesRoute> { FavouritesTitlesScreen(it) }
+    entry<LibraryDuplicatesRoute> { LibraryDuplicatesScreen() }
     // SY <--
     entry<DeepLinkRoute> { route ->
         DeepLinkScreen(route.query)

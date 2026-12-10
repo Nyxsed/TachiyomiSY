@@ -1,5 +1,7 @@
 package tachiyomi.domain.library.model
 
+import tachiyomi.domain.manga.model.Manga
+
 /**
  * SY-specific file
  */
@@ -13,7 +15,9 @@ object LibraryGroup {
     const val BY_AUTHOR = 5
     const val UNKNOWN_AUTHOR_ID = -1L
 
-    fun authorNames(author: String?): List<String> = author.orEmpty()
+    fun creatorNames(manga: Manga): List<String> = (splitNames(manga.author) + splitNames(manga.artist)).distinct()
+
+    fun splitNames(names: String?): List<String> = names.orEmpty()
         .split(',')
         .map(String::trim)
         .filter(String::isNotEmpty)

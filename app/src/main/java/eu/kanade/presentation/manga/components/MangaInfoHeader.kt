@@ -554,19 +554,8 @@ private fun ColumnScope.MangaContentInfo(
     Spacer(modifier = Modifier.height(2.dp))
 
     // SY -->
-    val authors = LibraryGroup.authorNames(author).sortedByDescending { it in favouriteAuthors }
-    var selectedAuthor by remember(author) { mutableStateOf<String?>(null) }
-    val gold = favouritesGold()
-    val unknownAuthor = stringResource(MR.strings.unknown_author)
-    val styledAuthor = buildAnnotatedString {
-        if (authors.isEmpty()) append(unknownAuthor)
-        authors.forEachIndexed { index, name ->
-            if (index != 0) append(", ")
-            withLink(LinkAnnotation.Clickable(tag = name, linkInteractionListener = { selectedAuthor = name })) {
-                if (name in favouriteAuthors) withStyle(SpanStyle(color = gold)) { append(name) } else append(name)
-            }
-        }
-    }
+    val authors = LibraryGroup.splitNames(author)
+    val artists = LibraryGroup.splitNames(artist)
     // SY <--
 
     Row(
@@ -580,27 +569,18 @@ private fun ColumnScope.MangaContentInfo(
             modifier = Modifier.size(16.dp),
         )
         // SY -->
-        Box {
-            Text(
-                text = styledAuthor,
-                style = MaterialTheme.typography.titleSmall,
-                textAlign = textAlign,
-            )
-            selectedAuthor?.let { name ->
-                TagActionsMenu(
-                    expanded = true,
-                    onDismissRequest = { selectedAuthor = null },
-                    onSearch = { doSearch(name, false) },
-                    onGlobalSearch = { doSearch(name, true) },
-                    onCopy = { context.copyToClipboard(name, name) },
-                    onAddToFavourites = { onAddFavouriteAuthor(name) }.takeUnless { name in favouriteAuthors },
-                )
-            }
-        }
+        CreatorNames(
+            names = authors,
+            favouriteAuthors = favouriteAuthors,
+            onAddFavouriteAuthor = onAddFavouriteAuthor,
+            doSearch = doSearch,
+            textAlign = textAlign,
+            emptyLabel = stringResource(MR.strings.unknown_author),
+        )
         // SY <--
     }
 
-    if (!artist.isNullOrBlank() && author != artist) {
+    if (/* SY --> */ artists.isNotEmpty() && authors != artists /* SY <-- */) {
         Row(
             modifier = Modifier.secondaryItemAlpha(),
             horizontalArrangement = Arrangement.spacedBy(MaterialTheme.padding.extraSmall),
@@ -611,16 +591,15 @@ private fun ColumnScope.MangaContentInfo(
                 contentDescription = null,
                 modifier = Modifier.size(16.dp),
             )
-            Text(
-                text = artist,
-                style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier
-                    .clickableNoIndication(
-                        onLongClick = { context.copyToClipboard(artist, artist) },
-                        onClick = { doSearch(artist, true) },
-                    ),
+            // SY -->
+            CreatorNames(
+                names = artists,
+                favouriteAuthors = favouriteAuthors,
+                onAddFavouriteAuthor = onAddFavouriteAuthor,
+                doSearch = doSearch,
                 textAlign = textAlign,
             )
+            // SY <--
         }
     }
 
@@ -681,6 +660,48 @@ private fun ColumnScope.MangaContentInfo(
         }
     }
 }
+
+// SY -->
+@Composable
+private fun CreatorNames(
+    names: List<String>,
+    favouriteAuthors: Set<String>,
+    onAddFavouriteAuthor: (String) -> Unit,
+    doSearch: (query: String, global: Boolean) -> Unit,
+    textAlign: TextAlign?,
+    emptyLabel: String = "",
+) {
+    val context = LocalContext.current
+    val gold = favouritesGold()
+    var selectedName by remember(names) { mutableStateOf<String?>(null) }
+    val styledNames = buildAnnotatedString {
+        if (names.isEmpty()) append(emptyLabel)
+        names.sortedByDescending { it in favouriteAuthors }.forEachIndexed { index, name ->
+            if (index != 0) append(", ")
+            withLink(LinkAnnotation.Clickable(tag = name, linkInteractionListener = { selectedName = name })) {
+                if (name in favouriteAuthors) withStyle(SpanStyle(color = gold)) { append(name) } else append(name)
+            }
+        }
+    }
+    Box {
+        Text(
+            text = styledNames,
+            style = MaterialTheme.typography.titleSmall,
+            textAlign = textAlign,
+        )
+        selectedName?.let { name ->
+            TagActionsMenu(
+                expanded = true,
+                onDismissRequest = { selectedName = null },
+                onSearch = { doSearch(name, false) },
+                onGlobalSearch = { doSearch(name, true) },
+                onCopy = { context.copyToClipboard(name, name) },
+                onAddToFavourites = { onAddFavouriteAuthor(name) }.takeUnless { name in favouriteAuthors },
+            )
+        }
+    }
+}
+// SY <--
 
 private fun Source.query(): String = """src:"$name" lang:$lang""".takeIf { name.isNotBlank() } ?: "srcid:$id"
 

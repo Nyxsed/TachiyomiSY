@@ -60,7 +60,7 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
         FavouritesManga(title, entry?.starred == true, entry?.visits ?: 0)
     }.sortedBy { it.manga.title.lowercase() }
     private val tags = indexBy { it.genre.orEmpty() }
-    private val authors = indexBy { LibraryGroup.authorNames(it.author) }
+    private val authors = indexBy(LibraryGroup::creatorNames)
     private val savedLabels = snapshot.labels.groupBy { it.kind }
     private val savedTags = savedGroups(FavouritesKind.TAGS)
     private val savedAuthors = savedGroups(FavouritesKind.AUTHORS)

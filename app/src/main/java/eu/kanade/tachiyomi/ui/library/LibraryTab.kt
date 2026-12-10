@@ -23,6 +23,7 @@ import androidx.navigation3.runtime.result.ResultEffect
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
+import eu.kanade.presentation.library.LibraryDuplicatesRoute
 import eu.kanade.presentation.library.LibrarySettingsDialog
 import eu.kanade.presentation.library.OrganizeByTagDialog
 import eu.kanade.presentation.library.components.LibraryContent
@@ -182,6 +183,7 @@ fun LibraryTab(
                 onClickOrganizeByTag = viewModel::openOrganizeByTagDialog.takeIf {
                     collection == null && state.groupType == LibraryGroup.BY_DEFAULT && state.activeCategory != null
                 },
+                onClickFindDuplicates = if (collection == null) ({ navigator.push(LibraryDuplicatesRoute) }) else null,
                 onClickSyncNow = {
                     scope.launch {
                         if (!SyncDataJob.isRunning(context)) {
