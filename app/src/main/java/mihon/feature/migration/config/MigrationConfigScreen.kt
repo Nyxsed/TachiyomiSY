@@ -83,14 +83,14 @@ fun MigrationConfigScreen(mangaIds: List<Long>) {
 
     var migrationSheetOpen by rememberSaveable { mutableStateOf(false) }
 
-    fun continueMigration(openSheet: Boolean, extraSearchQuery: String?) {
+    fun continueMigration(openSheet: Boolean, extraSearchQuery: String?, /* SY --> */ migrateImmediately: Boolean = false /* SY <-- */) {
         val mangaId = mangaIds.singleOrNull()
         if (mangaId == null && openSheet) {
             migrationSheetOpen = true
             return
         }
         val route = if (mangaId == null) {
-            MigrationListRoute(mangaIds, extraSearchQuery)
+            MigrationListRoute(mangaIds, extraSearchQuery, /* SY --> */ migrateImmediately /* SY <-- */)
         } else {
             MigrateSearchRoute(mangaId)
         }
@@ -215,10 +215,16 @@ fun MigrationConfigScreen(mangaIds: List<Long>) {
         MigrationConfigScreenSheet(
             preferences = viewModel.sourcePreferences,
             onDismissRequest = { migrationSheetOpen = false },
-            onStartMigration = { extraSearchQuery ->
+            // SY -->
+            onStartMigration = { extraSearchQuery, migrateImmediately ->
                 migrationSheetOpen = false
-                continueMigration(openSheet = false, extraSearchQuery = extraSearchQuery)
+                continueMigration(
+                    openSheet = false,
+                    extraSearchQuery = extraSearchQuery,
+                    migrateImmediately = migrateImmediately,
+                )
             },
+            // SY <--
         )
     }
 }

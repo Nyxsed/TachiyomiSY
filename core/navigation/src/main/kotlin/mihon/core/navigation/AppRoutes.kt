@@ -86,6 +86,9 @@ data class MigrationConfigRoute(val mangaIds: List<Long>) : NavKey {
 data class MigrationListRoute(
     val mangaIds: List<Long>,
     val extraSearchQuery: String?,
+    // SY -->
+    val migrateImmediately: Boolean = false,
+    // SY <--
 ) : NavKey
 
 @Serializable

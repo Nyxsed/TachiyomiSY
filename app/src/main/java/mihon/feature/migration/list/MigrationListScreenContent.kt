@@ -69,7 +69,10 @@ import tachiyomi.presentation.core.util.plus
 @Composable
 fun MigrationListScreenContent(
     items: List<MigratingManga>,
-    migrationComplete: Boolean,
+    // SY -->
+    canMigrate: Boolean,
+    isMigrating: Boolean,
+    // SY <--
     finishedCount: Int,
     onItemClick: (Manga) -> Unit,
     onSearchManually: (MigratingManga) -> Unit,
@@ -99,7 +102,7 @@ fun MigrationListScreenContent(
                                     MaterialSymbols.Rounded.CopyAll
                                 },
                                 onClick = { openMigrationDialog(true) },
-                                enabled = migrationComplete,
+                                enabled = /* SY --> */ canMigrate /* SY <-- */,
                             ),
                             AppBar.Action(
                                 title = stringResource(MR.strings.migrationListScreen_migrateActionLabel),
@@ -111,7 +114,7 @@ fun MigrationListScreenContent(
                                     MaterialSymbols.Rounded.DoneAll
                                 },
                                 onClick = { openMigrationDialog(false) },
-                                enabled = migrationComplete,
+                                enabled = /* SY --> */ canMigrate /* SY <-- */,
                             ),
                         ),
                     )
@@ -166,6 +169,9 @@ fun MigrationListScreenContent(
                         modifier = Modifier.weight(0.2f),
                         result = result,
                         onSearchManually = { onSearchManually(item) },
+                        // SY -->
+                        enabled = !isMigrating,
+                        // SY <--
                         onSkip = { onSkip(item.manga.id) },
                         onMigrate = { onMigrate(item.manga.id) },
                         onCopy = { onCopy(item.manga.id) },
@@ -317,6 +323,9 @@ private fun MigrationListItemAction(
     modifier: Modifier,
     result: MigratingManga.SearchResult,
     onSearchManually: () -> Unit,
+    // SY -->
+    enabled: Boolean,
+    // SY <--
     onSkip: () -> Unit,
     onMigrate: () -> Unit,
     onCopy: () -> Unit,
@@ -326,7 +335,7 @@ private fun MigrationListItemAction(
     Box(modifier) {
         when (result) {
             MigratingManga.SearchResult.Searching -> {
-                IconButton(onClick = onSkip) {
+                IconButton(onClick = onSkip, /* SY --> */ enabled = enabled /* SY <-- */) {
                     Icon(
                         imageVector = MaterialSymbols.Rounded.Close,
                         contentDescription = null,
@@ -334,7 +343,7 @@ private fun MigrationListItemAction(
                 }
             }
             MigratingManga.SearchResult.NotFound, is MigratingManga.SearchResult.Success -> {
-                IconButton(onClick = { menuExpanded = true }) {
+                IconButton(onClick = { menuExpanded = true }, /* SY --> */ enabled = enabled /* SY <-- */) {
                     Icon(
                         imageVector = MaterialSymbols.Rounded.MoreVert,
                         contentDescription = null,

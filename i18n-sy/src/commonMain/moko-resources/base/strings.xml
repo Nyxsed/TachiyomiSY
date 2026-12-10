@@ -6,6 +6,11 @@
     <string name="action_edit_info">Edit info</string>
     <string name="action_stop">Stop</string>
 
+    <!-- Migration -->
+    <string name="migration_migrate_immediately">Migrate immediately</string>
+    <string name="migration_migrate_immediately_summary">Replace each original library entry as soon as a match is found, without confirmation.</string>
+    <string name="migration_finishing_current_entry">Finishing the current entry…</string>
+
     <!-- Entry Type -->
     <string name="entry_type_manga">Manga</string>
     <string name="entry_type_manhwa">Manhwa</string>

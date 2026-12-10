@@ -22,11 +22,20 @@ import tachiyomi.i18n.MR
 fun MigrationListScreen(
     mangaIds: Collection<Long>,
     extraSearchQuery: String?,
+    // SY -->
+    migrateImmediately: Boolean,
+    // SY <--
 ) {
     val navigator = LocalNavigator.current
     val viewModel =
         assistedMetroViewModel<MigrationListViewModel, MigrationListViewModel.Factory> {
-            create(mangaIds = mangaIds, extraSearchQuery = extraSearchQuery)
+            create(
+                mangaIds = mangaIds,
+                extraSearchQuery = extraSearchQuery,
+                // SY -->
+                migrateImmediately = migrateImmediately,
+                // SY <--
+            )
         }
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
@@ -48,7 +57,10 @@ fun MigrationListScreen(
     }
     MigrationListScreenContent(
         items = state.items,
-        migrationComplete = state.migrationComplete,
+        // SY -->
+        canMigrate = state.canMigrate,
+        isMigrating = state.isMigrationBusy,
+        // SY <--
         finishedCount = state.finishedCount,
         onItemClick = {
             navigator.push(MangaRoute(it.id, true))
@@ -67,27 +79,24 @@ fun MigrationListScreen(
             MigrationMangaDialog(
                 onDismissRequest = viewModel::dismissDialog,
                 copy = dialog.copy,
-                totalCount = dialog.totalCount,
+                totalCount = /* SY --> */ dialog.matches.size /* SY <-- */,
                 skippedCount = dialog.skippedCount,
-                onMigrate = {
-                    if (dialog.copy) {
-                        viewModel.copyMangas()
-                    } else {
-                        viewModel.migrateMangas()
-                    }
-                },
+                onMigrate = /* SY --> */ viewModel::confirmMigration /* SY <-- */,
             )
         }
         is MigrationListViewModel.Dialog.Progress -> {
             MigrationProgressDialog(
                 progress = dialog.progress,
                 exitMigration = viewModel::cancelMigrate,
+                // SY -->
+                cancelRequested = dialog.cancelRequested,
+                // SY <--
             )
         }
         MigrationListViewModel.Dialog.Exit -> {
             MigrationExitDialog(
                 onDismissRequest = viewModel::dismissDialog,
-                exitMigration = navigator::pop,
+                exitMigration = /* SY --> */ { viewModel.exitMigration(navigator::pop) } /* SY <-- */,
             )
         }
         null -> Unit

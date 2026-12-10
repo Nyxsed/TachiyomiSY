@@ -150,7 +150,7 @@ fun EntryProviderScope<NavKey>.appEntries() {
         MigrationConfigScreen(route.mangaIds)
     }
     entry<MigrationListRoute> { route ->
-        MigrationListScreen(route.mangaIds, route.extraSearchQuery)
+        MigrationListScreen(route.mangaIds, route.extraSearchQuery, /* SY --> */ route.migrateImmediately /* SY <-- */)
     }
     entry<SourcesFilterRoute> {
         SourcesFilterScreen()

@@ -62,8 +62,8 @@ class MigrateMangaUseCase(
         // SY -->
         throttleFunc: suspend () -> Unit = {},
         // SY <--
-    ) {
-        val targetSource = sourceManager.get(target.source) ?: return
+    )/* SY --> */: Boolean/* SY <-- */ {
+        val targetSource = sourceManager.get(target.source) ?: return /* SY --> */ false /* SY <-- */
         val currentSource = sourceManager.get(current.source)
         val flags = sourcePreferences.migrationFlags.get()
 
@@ -178,11 +178,14 @@ class MigrateMangaUseCase(
                 if (MigrationFlag.NOTES in flags) notes = current.notes
             }
 
-            updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))
+            /* SY --> */ return /* SY <-- */ updateManga.awaitAll(listOfNotNull(currentMangaUpdate, targetMangaUpdate))
         } catch (e: Throwable) {
             if (e is CancellationException) {
                 throw e
             }
+            // SY -->
+            return false
+            // SY <--
         }
     }
 }

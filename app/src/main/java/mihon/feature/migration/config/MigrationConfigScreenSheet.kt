@@ -39,6 +39,7 @@ import tachiyomi.core.common.preference.Preference
 import tachiyomi.core.common.preference.getAndSet
 import tachiyomi.core.common.preference.toggle
 import tachiyomi.i18n.MR
+import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.material.Button
 import tachiyomi.presentation.core.components.material.padding
 import tachiyomi.presentation.core.i18n.stringResource
@@ -50,9 +51,12 @@ import tachiyomi.presentation.core.util.collectAsState
 fun MigrationConfigScreenSheet(
     preferences: SourcePreferences,
     onDismissRequest: () -> Unit,
-    onStartMigration: (extraSearchQuery: String?) -> Unit,
+    onStartMigration: (extraSearchQuery: String? /* SY --> */, migrateImmediately: Boolean /* SY <-- */) -> Unit,
 ) {
     var extraSearchQuery by rememberSaveable { mutableStateOf("") }
+    // SY -->
+    var migrateImmediately by rememberSaveable { mutableStateOf(false) }
+    // SY <--
     val migrationFlags by preferences.migrationFlags.collectAsState()
     AdaptiveSheet(onDismissRequest = onDismissRequest) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -149,6 +153,14 @@ fun MigrationConfigScreenSheet(
                 )
                 MigrationSheetDividerItem()
                 MigrationSheetWarningItem(stringResource(MR.strings.migrationConfigScreen_enhancedOptionsWarning))
+                // SY -->
+                MigrationSheetSwitchItem(
+                    title = stringResource(SYMR.strings.migration_migrate_immediately),
+                    subtitle = stringResource(SYMR.strings.migration_migrate_immediately_summary),
+                    checked = migrateImmediately,
+                    onClick = { migrateImmediately = !migrateImmediately },
+                )
+                // SY <--
                 MigrationSheetSwitchItem(
                     title = stringResource(MR.strings.migrationConfigScreen_deepSearchModeTitle),
                     subtitle = stringResource(MR.strings.migrationConfigScreen_deepSearchModeSubtitle),
@@ -164,7 +176,7 @@ fun MigrationConfigScreenSheet(
             Button(
                 onClick = {
                     val cleanedExtraSearchQuery = extraSearchQuery.trim().ifBlank { null }
-                    onStartMigration(cleanedExtraSearchQuery)
+                    onStartMigration(cleanedExtraSearchQuery, /* SY --> */ migrateImmediately /* SY <-- */)
                 },
                 modifier = Modifier
                     .fillMaxWidth()
