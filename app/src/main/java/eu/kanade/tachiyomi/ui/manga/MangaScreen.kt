@@ -135,7 +135,7 @@ fun MangaScreen(
     val favouriteLabels by remember(favouritesRepository) { favouritesRepository.observeLabels() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val favouriteTags = remember(favouriteLabels) {
-        favouriteLabels.filter { it.kind == FavouritesKind.TAGS.key }.mapTo(mutableSetOf()) { it.name }
+        favouriteLabels.filter { it.kind == FavouritesKind.TAGS.key && !it.excluded }.mapTo(mutableSetOf()) { it.name }
     }
     val favouriteAuthors = remember(favouriteLabels) {
         favouriteLabels.filter { it.kind == FavouritesKind.AUTHORS.key }.mapTo(mutableSetOf()) { it.name }

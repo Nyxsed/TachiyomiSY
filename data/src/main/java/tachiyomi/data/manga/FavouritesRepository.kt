@@ -7,7 +7,6 @@ import dev.zacsweers.metro.SingleIn
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import tachiyomi.data.Database
-import tachiyomi.data.Favourites_label
 import tachiyomi.data.Favourites_manga
 import tachiyomi.data.subscribeToList
 import tachiyomi.data.subscribeToOneOrNull
@@ -31,7 +30,11 @@ class FavouritesRepository(private val database: Database) {
         ::Snapshot,
     )
 
-    fun observeLabels() = queries.labels().subscribeToList(Dispatchers.IO)
+    private fun labels() = queries.labels { kind, name, groupId, groupName, requireAll, excluded ->
+        Label(kind, name, groupId.ifEmpty { null }, groupName, requireAll, excluded)
+    }
+
+    fun observeLabels() = labels().subscribeToList(Dispatchers.IO)
 
     fun isStarred(manga: Manga) = queries.starred(manga.source, manga.url).subscribeToOneOrNull(Dispatchers.IO)
 
@@ -47,43 +50,63 @@ class FavouritesRepository(private val database: Database) {
     }
 
     suspend fun addLabels(kind: String, names: Collection<String>) = database.transaction {
-        names.forEach { queries.addLabel(kind, it, null, null) }
+        names.forEach { queries.addLabel(kind, it) }
     }
 
-    suspend fun removeLabels(kind: String, names: List<String>) = queries.deleteLabels(kind, names)
-
-    suspend fun mergeLabels(kind: String, name: String, names: List<String>) =
-        saveGroup(kind, UUID.randomUUID().toString(), name, names)
-
-    suspend fun saveGroup(kind: String, groupId: String, name: String, names: List<String>) = database.transaction {
-        queries.splitLabels(kind, groupId)
-        names.forEach { queries.addLabel(kind, it, null, null) }
-        if (names.size >= 2) {
-            names.chunked(500).forEach { queries.groupLabels(groupId, name, kind, it) }
-        } else if (names.isNotEmpty()) {
-            queries.ungroupLabels(kind, names)
-        }
-        queries.dissolveSmallGroups(kind)
+    suspend fun removeLabels(kind: String, names: List<String>, groupIds: List<String>) = database.transaction {
+        names.chunked(500).forEach { queries.deleteLabels(kind, it) }
+        groupIds.chunked(500).forEach { queries.deleteGroups(kind, it) }
     }
 
-    suspend fun splitLabels(kind: String, groupId: String) = queries.splitLabels(kind, groupId)
+    suspend fun saveGroup(
+        kind: String,
+        groupId: String?,
+        name: String,
+        included: List<String>,
+        excluded: List<String>,
+        requireAll: Boolean,
+    ) = database.transaction {
+        val id = groupId ?: UUID.randomUUID().toString()
+        queries.deleteGroups(kind, listOf(id))
+        included.forEach { queries.addGroupMember(kind, it, id, name, requireAll, false) }
+        excluded.forEach { queries.addGroupMember(kind, it, id, name, requireAll, true) }
+    }
+
+    suspend fun splitLabels(kind: String, groupId: String) = database.transaction {
+        queries.addIncludedMembersAsLabels(kind, groupId)
+        queries.deleteGroups(kind, listOf(groupId))
+    }
 
     suspend fun snapshot() = database.transactionWithResult {
-        Snapshot(queries.allManga().awaitAsList(), queries.labels().awaitAsList())
+        Snapshot(queries.allManga().awaitAsList(), labels().awaitAsList())
     }
 
     suspend fun restore(snapshot: Snapshot) = database.transaction {
         snapshot.manga.forEach {
             queries.restoreManga(it.source_id, it.manga_url, it.starred, it.visits)
         }
-        snapshot.labels.forEach {
-            queries.restoreLabel(it.kind, it.name, it.group_id, it.group_name)
+        for ((key, labels) in snapshot.labels.groupBy { it.kind to it.groupId }) {
+            val (kind, groupId) = key
+            if (groupId.isNullOrEmpty()) {
+                labels.forEach { queries.addLabel(kind, it.name) }
+            } else {
+                queries.deleteGroups(kind, listOf(groupId))
+                labels.forEach { queries.addGroupMember(kind, it.name, groupId, it.groupName, it.requireAll, it.excluded) }
+            }
         }
-        snapshot.labels.map { it.kind }.distinct().forEach { queries.dissolveSmallGroups(it) }
     }
 
     data class Snapshot(
         val manga: List<Favourites_manga>,
-        val labels: List<Favourites_label>,
+        val labels: List<Label>,
+    )
+
+    data class Label(
+        val kind: String,
+        val name: String,
+        val groupId: String? = null,
+        val groupName: String? = null,
+        val requireAll: Boolean = false,
+        val excluded: Boolean = false,
     )
 }

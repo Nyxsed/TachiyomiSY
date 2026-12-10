@@ -45,6 +45,9 @@ class BackupStreamTest {
             labels = listOf(
                 BackupFavourites.Label("tag", "Драма", "tag-group", "Drama"),
                 BackupFavourites.Label("tag", "Drama", "tag-group", "Drama"),
+                BackupFavourites.Label("tag", "Drama", "second-group", "Drama and action", requireAll = true),
+                BackupFavourites.Label("tag", "Action", "second-group", "Drama and action", requireAll = true),
+                BackupFavourites.Label("tag", "Comedy", "second-group", "Drama and action", requireAll = true, excluded = true),
                 BackupFavourites.Label("author", "Yamada", "author-group", "Yamada"),
                 BackupFavourites.Label("author", "A. Yamada", "author-group", "Yamada"),
                 BackupFavourites.Label("author", "Tanaka"),

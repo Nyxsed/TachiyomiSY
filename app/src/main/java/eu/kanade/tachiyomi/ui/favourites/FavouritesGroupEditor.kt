@@ -10,7 +10,11 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -22,6 +26,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.rounded.ArrowDownward
+import mihon.icons.materialsymbols.rounded.ArrowUpward
 import mihon.icons.materialsymbols.rounded.Close
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
@@ -36,58 +42,47 @@ internal fun FavouritesGroupEditor(
     kind: FavouritesKind,
     data: FavouritesData,
     group: FavouritesLabel,
-    groups: List<FavouritesLabel>,
     onDismiss: () -> Unit,
     onOpenMember: (String) -> Unit,
-    onSave: (String, List<String>) -> Unit,
+    onSave: (String, List<String>, List<String>, Boolean) -> Unit,
 ) {
+    val isTagGroup = kind == FavouritesKind.TAGS
     var name by rememberSaveable { mutableStateOf(group.name) }
-    var members by rememberSaveable { mutableStateOf(ArrayList(group.members)) }
-    var choosingMembers by rememberSaveable { mutableStateOf(false) }
-    var confirmingTransfer by rememberSaveable { mutableStateOf(false) }
-    val transfers = groups
-        .filter { it.groupId != null && it.groupId != group.groupId }
-        .mapNotNull { other -> other.members.filter { it in members }.takeIf { it.isNotEmpty() }?.let { other.name to it } }
+    var included by rememberSaveable { mutableStateOf(ArrayList(group.members.sortedBy(String::lowercase))) }
+    var excluded by rememberSaveable { mutableStateOf(ArrayList(group.excluded)) }
+    var requireAll by rememberSaveable { mutableStateOf(group.requireAll) }
+    var pickingExcluded by rememberSaveable { mutableStateOf<Boolean?>(null) }
 
-    if (choosingMembers) {
+    if (pickingExcluded != null) {
+        val addToExcluded = pickingExcluded == true
         LabelPicker(
             title = stringResource(
-                if (kind == FavouritesKind.TAGS) SYMR.strings.favourites_add_tags else SYMR.strings.favourites_add_authors,
+                when {
+                    addToExcluded -> SYMR.strings.favourites_add_excluded
+                    isTagGroup -> SYMR.strings.favourites_add_tags
+                    else -> SYMR.strings.favourites_add_authors
+                },
             ),
-            names = (data.libraryLabels(kind) + group.members).distinct().filterNot { it in members },
-            onDismiss = { choosingMembers = false },
+            names = data.allLabels(kind).filterNot((included + excluded).toHashSet()::contains),
+            added = data.addedLabels(kind),
+            onDismiss = { pickingExcluded = null },
             onAdd = {
-                members = ArrayList((members + it).sortedBy(String::lowercase))
-                choosingMembers = false
-            },
-        )
-        return
-    }
-
-    if (confirmingTransfer) {
-        AlertDialog(
-            onDismissRequest = { confirmingTransfer = false },
-            title = { Text(stringResource(SYMR.strings.favourites_move_members)) },
-            text = {
-                Text(
-                    transfers.map { (groupName, names) ->
-                        stringResource(SYMR.strings.favourites_move_members_from, names.joinToString(), groupName)
-                    }.joinToString("\n"),
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = { onSave(name.trim(), members) }) {
-                    Text(stringResource(SYMR.strings.favourites_move_members))
+                if (addToExcluded) {
+                    excluded = ArrayList((excluded + it).sortedBy(String::lowercase))
+                } else {
+                    included = ArrayList((included + it).sortedBy(String::lowercase))
                 }
+                pickingExcluded = null
             },
-            dismissButton = { TextButton(onClick = { confirmingTransfer = false }) { Text(stringResource(MR.strings.action_cancel)) } },
         )
         return
     }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(SYMR.strings.favourites_edit_group)) },
+        title = {
+            Text(stringResource(if (group.groupId == null) SYMR.strings.favourites_create_group else SYMR.strings.favourites_edit_group))
+        },
         text = {
             Column {
                 OutlinedTextField(
@@ -97,38 +92,122 @@ internal fun FavouritesGroupEditor(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                TextButton(onClick = { choosingMembers = true }) { Text(stringResource(MR.strings.action_add)) }
+                if (isTagGroup) {
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = !requireAll,
+                            onClick = { requireAll = false },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        ) {
+                            Text(stringResource(SYMR.strings.favourites_any))
+                        }
+                        SegmentedButton(
+                            selected = requireAll,
+                            onClick = { requireAll = true },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        ) {
+                            Text(stringResource(SYMR.strings.favourites_all_labels))
+                        }
+                    }
+                }
+                Row {
+                    TextButton(onClick = { pickingExcluded = false }) {
+                        Text(stringResource(if (isTagGroup) SYMR.strings.favourites_add_included else MR.strings.action_add))
+                    }
+                    if (isTagGroup) {
+                        TextButton(onClick = { pickingExcluded = true }) {
+                            Text(stringResource(SYMR.strings.favourites_add_excluded))
+                        }
+                    }
+                }
                 FastScrollLazyColumn(Modifier.heightIn(max = 280.dp)) {
-                    items(members, key = { it }) { member ->
-                        ListItem(
-                            headlineContent = { Text(member) },
-                            modifier = Modifier.clickable { onOpenMember(member) },
-                            trailingContent = {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text(data.labelCount(kind, member).toString())
-                                    IconButton(onClick = { members = ArrayList(members - member) }) {
-                                        Icon(
-                                            MaterialSymbols.Rounded.Close,
-                                            contentDescription = stringResource(SYMR.strings.favourites_detach_member, member),
-                                        )
+                    for ((isExcluded, members) in listOf(false to included, true to excluded)) {
+                        if (isTagGroup && members.isNotEmpty()) {
+                            item(key = isExcluded) {
+                                Text(
+                                    stringResource(if (isExcluded) SYMR.strings.favourites_excluded else SYMR.strings.favourites_included),
+                                    style = MaterialTheme.typography.titleSmall,
+                                )
+                            }
+                        }
+                        items(members, key = { it }) { member ->
+                            val onMove: (() -> Unit)? = if (isTagGroup) {
+                                {
+                                    if (isExcluded) {
+                                        excluded = ArrayList(excluded - member)
+                                        included = ArrayList((included + member).sortedBy(String::lowercase))
+                                    } else {
+                                        included = ArrayList(included - member)
+                                        excluded = ArrayList((excluded + member).sortedBy(String::lowercase))
                                     }
                                 }
-                            },
-                        )
+                            } else {
+                                null
+                            }
+                            GroupMemberRow(
+                                member = member,
+                                count = data.labelCount(kind, member),
+                                isExcluded = isExcluded,
+                                onOpen = { onOpenMember(member) },
+                                onMove = onMove,
+                                onRemove = {
+                                    if (isExcluded) {
+                                        excluded = ArrayList(excluded - member)
+                                    } else {
+                                        included = ArrayList(included - member)
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
         },
         confirmButton = {
             TextButton(
-                enabled = members.size < 2 || name.isNotBlank(),
-                onClick = {
-                    if (transfers.isNotEmpty()) confirmingTransfer = true else onSave(name.trim(), members)
-                },
+                enabled = included.isNotEmpty() && name.isNotBlank(),
+                onClick = { onSave(name.trim(), included, excluded, requireAll) },
             ) {
                 Text(stringResource(MR.strings.action_save))
             }
         },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_cancel)) } },
+    )
+}
+
+@Composable
+private fun GroupMemberRow(
+    member: String,
+    count: Int,
+    isExcluded: Boolean,
+    onOpen: () -> Unit,
+    onMove: (() -> Unit)?,
+    onRemove: () -> Unit,
+) {
+    ListItem(
+        headlineContent = { Text(member) },
+        modifier = Modifier.clickable(onClick = onOpen),
+        trailingContent = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(count.toString())
+                if (onMove != null) {
+                    IconButton(onClick = onMove) {
+                        Icon(
+                            if (isExcluded) MaterialSymbols.Rounded.ArrowUpward else MaterialSymbols.Rounded.ArrowDownward,
+                            contentDescription = stringResource(
+                                if (isExcluded) SYMR.strings.favourites_include_member else SYMR.strings.favourites_exclude_member,
+                                member,
+                            ),
+                        )
+                    }
+                }
+                IconButton(onClick = onRemove) {
+                    Icon(
+                        MaterialSymbols.Rounded.Close,
+                        contentDescription = stringResource(SYMR.strings.favourites_detach_member, member),
+                    )
+                }
+            }
+        },
     )
 }

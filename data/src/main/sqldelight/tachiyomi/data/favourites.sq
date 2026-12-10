@@ -13,9 +13,11 @@ CREATE TABLE favourites_manga (
 CREATE TABLE favourites_label (
     kind TEXT NOT NULL,
     name TEXT NOT NULL,
-    group_id TEXT,
+    group_id TEXT NOT NULL DEFAULT '',
     group_name TEXT,
-    PRIMARY KEY (kind, name)
+    require_all INTEGER AS Boolean NOT NULL DEFAULT 0,
+    excluded INTEGER AS Boolean NOT NULL DEFAULT 0,
+    PRIMARY KEY (kind, name, group_id)
 );
 
 allManga:
@@ -67,36 +69,23 @@ labels:
 SELECT * FROM favourites_label;
 
 addLabel:
-INSERT INTO favourites_label (kind, name, group_id, group_name)
-VALUES (:kind, :name, :groupId, :groupName)
-ON CONFLICT(kind, name) DO NOTHING;
+INSERT INTO favourites_label (kind, name)
+VALUES (:kind, :name)
+ON CONFLICT(kind, name, group_id) DO NOTHING;
 
-restoreLabel:
-INSERT INTO favourites_label (kind, name, group_id, group_name)
-VALUES (:kind, :name, :groupId, :groupName)
-ON CONFLICT(kind, name) DO UPDATE SET
-    group_id = excluded.group_id,
-    group_name = excluded.group_name;
+addGroupMember:
+INSERT INTO favourites_label (kind, name, group_id, group_name, require_all, excluded)
+VALUES (:kind, :name, :groupId, :groupName, :requireAll, :isExcluded)
+ON CONFLICT(kind, name, group_id) DO NOTHING;
 
 deleteLabels:
-DELETE FROM favourites_label WHERE kind = :kind AND name IN :names;
+DELETE FROM favourites_label WHERE kind = :kind AND name IN :names AND group_id = '';
 
-groupLabels:
-UPDATE favourites_label SET group_id = :groupId, group_name = :groupName
-WHERE kind = :kind AND name IN :names;
+deleteGroups:
+DELETE FROM favourites_label WHERE kind = :kind AND group_id IN :groupIds AND group_id != '';
 
-splitLabels:
-UPDATE favourites_label SET group_id = NULL, group_name = NULL
-WHERE kind = :kind AND group_id = :groupId;
-
-ungroupLabels:
-UPDATE favourites_label SET group_id = NULL, group_name = NULL
-WHERE kind = :kind AND name IN :names;
-
-dissolveSmallGroups:
-UPDATE favourites_label SET group_id = NULL, group_name = NULL
-WHERE group_id IN (
-    SELECT group_id FROM favourites_label
-    WHERE group_id IS NOT NULL AND kind = :kind
-    GROUP BY group_id HAVING COUNT(*) < 2
-) AND kind = :kind;
+addIncludedMembersAsLabels:
+INSERT INTO favourites_label (kind, name)
+SELECT kind, name FROM favourites_label
+WHERE kind = :kind AND group_id = :groupId AND group_id != '' AND excluded = 0
+ON CONFLICT(kind, name, group_id) DO NOTHING;

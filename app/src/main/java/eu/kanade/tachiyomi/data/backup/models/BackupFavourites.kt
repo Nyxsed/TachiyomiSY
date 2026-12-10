@@ -2,7 +2,6 @@ package eu.kanade.tachiyomi.data.backup.models
 
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.protobuf.ProtoNumber
-import tachiyomi.data.Favourites_label
 import tachiyomi.data.Favourites_manga
 import tachiyomi.data.manga.FavouritesRepository
 
@@ -28,17 +27,19 @@ data class BackupFavourites(
         @ProtoNumber(2) val name: String,
         @ProtoNumber(3) val groupId: String? = null,
         @ProtoNumber(4) val groupName: String? = null,
+        @ProtoNumber(5) val requireAll: Boolean = false,
+        @ProtoNumber(6) val excluded: Boolean = false,
     )
 
     fun toSnapshot() = FavouritesRepository.Snapshot(
         manga = manga.map { Favourites_manga(it.source, it.url, it.starred, it.visits) },
-        labels = labels.map { Favourites_label(it.kind, it.name, it.groupId, it.groupName) },
+        labels = labels.map { FavouritesRepository.Label(it.kind, it.name, it.groupId, it.groupName, it.requireAll, it.excluded) },
     )
 
     companion object {
         fun fromSnapshot(snapshot: FavouritesRepository.Snapshot) = BackupFavourites(
             manga = snapshot.manga.map { MangaEntry(it.source_id, it.manga_url, it.starred, it.visits) },
-            labels = snapshot.labels.map { Label(it.kind, it.name, it.group_id, it.group_name) },
+            labels = snapshot.labels.map { Label(it.kind, it.name, it.groupId, it.groupName, it.requireAll, it.excluded) },
         ).takeIf { it.manga.isNotEmpty() || it.labels.isNotEmpty() }
     }
 }
