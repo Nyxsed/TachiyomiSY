@@ -5,7 +5,6 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -26,6 +25,7 @@ import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Close
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
+import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.i18n.stringResource
 
 /**
@@ -98,7 +98,7 @@ internal fun FavouritesGroupEditor(
                     modifier = Modifier.fillMaxWidth(),
                 )
                 TextButton(onClick = { choosingMembers = true }) { Text(stringResource(MR.strings.action_add)) }
-                LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                FastScrollLazyColumn(Modifier.heightIn(max = 280.dp)) {
                     items(members, key = { it }) { member ->
                         ListItem(
                             headlineContent = { Text(member) },

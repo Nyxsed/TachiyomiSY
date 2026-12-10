@@ -61,6 +61,7 @@ import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
+import tachiyomi.presentation.core.components.FastScrollLazyColumn
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
@@ -243,7 +244,7 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
         if (data == null) {
             LoadingScreen(modifier = Modifier.padding(padding))
         } else {
-            LazyColumn(Modifier.padding(padding)) {
+            FastScrollLazyColumn(Modifier.padding(padding)) {
                 if (route.frequent) item { AllTimeLabel() }
                 if (labels.isEmpty()) item { EmptyFavourites() }
                 items(labels, key = { it.groupId?.let { id -> "group/$id" } ?: "label/${it.name}" }) { label ->
@@ -371,7 +372,7 @@ internal fun LabelPicker(
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                LazyColumn(Modifier.heightIn(max = 280.dp)) {
+                FastScrollLazyColumn(Modifier.heightIn(max = 280.dp)) {
                     if (visible.isEmpty()) item { EmptyFavourites() }
                     items(visible, key = { it }) { name ->
                         val checked = name in selected
