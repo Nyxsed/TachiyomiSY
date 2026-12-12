@@ -5,6 +5,7 @@ import org.junit.jupiter.api.Test
 import tachiyomi.data.Favourites_manga
 import tachiyomi.data.manga.FavouritesRepository
 import tachiyomi.data.manga.FavouritesRepository.Label
+import tachiyomi.data.manga.FavouritesRepository.Member
 import tachiyomi.domain.manga.model.Manga
 
 /**
@@ -37,9 +38,9 @@ class FavouritesDataTest {
         val route = FavouritesTitlesRoute(FavouritesListRoute(FavouritesKind.AUTHORS, false), "Yamada", individual = true)
         data.titles(route).map { it.manga.id } shouldBe listOf(1L)
 
-        data.labels(FavouritesKind.TAGS, frequent = false).map { it.name } shouldBe listOf("Merged tags", "Action")
+        data.labels(FavouritesKind.TAGS, frequent = false).map { it.name } shouldBe listOf("Merged tags", "action")
         data.labels(FavouritesKind.TAGS, frequent = true).map { it.name to it.visits } shouldBe
-            listOf("Драма" to 15L, "Drama" to 10L)
+            listOf("drama" to 10L, "драма" to 15L)
     }
 
     @Test
@@ -77,7 +78,7 @@ class FavouritesDataTest {
             "All" to listOf(3L),
             "Any" to listOf(1L, 2L, 3L, 5L),
             "Missing" to emptyList(),
-            "Drama" to listOf(1L, 3L, 4L, 5L),
+            "drama" to listOf(1L, 3L, 4L, 5L),
         )
     }
 
@@ -119,7 +120,7 @@ class FavouritesDataTest {
         mixed.members.map { it.name } shouldBe listOf("Comedy aliases", "Drama aliases")
         requireNotNull(data.tagGroup("either")).manga.map { it.manga.id } shouldBe listOf(1L, 2L, 3L, 4L, 6L, 7L)
         data.referenceableGroups().map { it.groupId } shouldBe listOf("funny", "drama", "scary")
-        data.addedLabels(FavouritesKind.TAGS).contains("Old drama group name") shouldBe false
+        data.addedLabels(FavouritesKind.TAGS).contains("old drama group name") shouldBe false
 
         val updated = labels + Label("tag", "Dorama", "drama", "Drama aliases")
         val refreshed = FavouritesData(library, FavouritesRepository.Snapshot(emptyList(), updated))
@@ -127,5 +128,71 @@ class FavouritesDataTest {
 
         val removed = FavouritesData(library, FavouritesRepository.Snapshot(emptyList(), labels.filterNot { it.groupId == "drama" }))
         requireNotNull(removed.tagGroup("mixed")).manga shouldBe emptyList()
+    }
+
+    @Test
+    fun `case variants are one label that matches every spelling`() {
+        val library = listOf("drama", "Drama", "DrAMa").mapIndexed { index, tag ->
+            Manga.create().copy(id = index + 1L, ogTitle = "Title ${index + 1}", ogGenre = listOf(tag))
+        }
+        val data = FavouritesData(
+            library = library,
+            snapshot = FavouritesRepository.Snapshot(emptyList(), listOf(Label("tag", "Drama"))),
+        )
+
+        data.allLabels(FavouritesKind.TAGS) shouldBe listOf("drama")
+        val label = data.labels(FavouritesKind.TAGS, frequent = false).single()
+        label.name shouldBe "drama"
+        label.manga.map { it.manga.id } shouldBe listOf(1L, 2L, 3L)
+        data.memberCount(FavouritesKind.TAGS, Member("DRAMA")) shouldBe 3
+    }
+
+    @Test
+    fun `group members differing only by case are shown once`() {
+        val library = listOf(Manga.create().copy(id = 1, ogGenre = listOf("Drama")))
+        val data = FavouritesData(
+            library = library,
+            snapshot = FavouritesRepository.Snapshot(
+                emptyList(),
+                listOf(
+                    Label("tag", "Drama", "group", "Group"),
+                    Label("tag", "drama", "group", "Group"),
+                ),
+            ),
+        )
+
+        data.labels(FavouritesKind.TAGS, frequent = false).single().members.map { it.name } shouldBe listOf("drama")
+    }
+
+    @Test
+    fun `groups stay on top and are sorted by name, manga count or randomly`() {
+        val library = listOf(
+            listOf("Action"),
+            listOf("Action", "Comedy"),
+            listOf("Action", "Comedy", "Drama"),
+        ).mapIndexed { index, tags ->
+            Manga.create().copy(id = index + 1L, ogTitle = "Title ${index + 1}", ogGenre = tags)
+        }
+        val data = FavouritesData(
+            library = library,
+            snapshot = FavouritesRepository.Snapshot(
+                emptyList(),
+                listOf(
+                    Label("tag", "Action"),
+                    Label("tag", "Comedy", "merged", "Merged"),
+                    Label("tag", "Drama", "drama-group", "Drama group"),
+                ),
+            ),
+        )
+        val names: (FavouritesSort, Boolean) -> List<String> = { sort, descending ->
+            data.labels(FavouritesKind.TAGS, frequent = false, sort = sort, descending = descending).map { it.name }
+        }
+
+        names(FavouritesSort.NAME, false) shouldBe listOf("Drama group", "Merged", "action")
+        names(FavouritesSort.NAME, true) shouldBe listOf("Merged", "Drama group", "action")
+        names(FavouritesSort.MANGA_COUNT, false) shouldBe listOf("Drama group", "Merged", "action")
+        names(FavouritesSort.MANGA_COUNT, true) shouldBe listOf("Merged", "Drama group", "action")
+        data.labels(FavouritesKind.TAGS, frequent = false, sort = FavouritesSort.RANDOM, randomSeed = 7)
+            .map { it.name }.toSet() shouldBe setOf("Drama group", "Merged", "action")
     }
 }

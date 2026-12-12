@@ -59,6 +59,9 @@ SELECT source_id, remote_url, 1 FROM manga
 WHERE id = :mangaId AND user_favorite_at IS NOT NULL
 ON CONFLICT(source_id, manga_url) DO UPDATE SET starred = (favourites_manga.starred = 0);
 
+resetVisits:
+UPDATE favourites_manga SET visits = 0;
+
 restoreManga:
 INSERT INTO favourites_manga (source_id, manga_url, starred, visits)
 VALUES (:sourceId, :url, :starred, :visits)
@@ -84,6 +87,9 @@ DELETE FROM favourites_label WHERE kind = :kind AND name IN :names AND group_id 
 
 deleteGroups:
 DELETE FROM favourites_label WHERE kind = :kind AND group_id IN :groupIds AND group_id != '';
+
+deleteAllLabels:
+DELETE FROM favourites_label;
 
 addIncludedMembersAsLabels:
 INSERT INTO favourites_label (kind, name)

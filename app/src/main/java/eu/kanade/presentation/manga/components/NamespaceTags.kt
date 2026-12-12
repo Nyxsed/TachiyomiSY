@@ -101,9 +101,9 @@ fun NamespaceTags(
     onClick: (DisplayTag) -> Unit,
     favouriteTags: Set<String> = emptySet(),
 ) {
-    fun DisplayTag.isFavourite() = search in favouriteTags ||
-        (if (namespace.isNullOrEmpty()) text else "$namespace:$text") in favouriteTags ||
-        (!namespace.isNullOrEmpty() && "$namespace: $text" in favouriteTags)
+    fun DisplayTag.isFavourite() = search.lowercase() in favouriteTags ||
+        (if (namespace.isNullOrEmpty()) text else "$namespace:$text").lowercase() in favouriteTags ||
+        (!namespace.isNullOrEmpty() && "$namespace: $text".lowercase() in favouriteTags)
     val (starred, remaining) = tags.tags.values.flatten().partition { it.isFavourite() }
     val sections = listOf(starred, remaining).flatMap { entries ->
         entries.groupBy { it.namespace.orEmpty() }.toList()

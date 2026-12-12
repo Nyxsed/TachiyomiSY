@@ -338,7 +338,7 @@ fun ExpandableMangaDescription(
             // SY -->
         }
         // SY <--
-        val tags = tagsProvider()/* SY --> */?.sortedByDescending { it.trim() in favouriteTags } /* SY <-- */
+        val tags = tagsProvider()/* SY --> */?.sortedByDescending { it.trim().lowercase() in favouriteTags } /* SY <-- */
         if (!tags.isNullOrEmpty()) {
             Box(
                 modifier = Modifier
@@ -356,7 +356,7 @@ fun ExpandableMangaDescription(
                         onSearch = { onTagSearch(query) },
                         onGlobalSearch = { doSearch(query, true) },
                         onCopy = { onCopyTagToClipboard(query) },
-                        onAddToFavourites = { onAddFavouriteTag(label) }.takeUnless { label in favouriteTags },
+                        onAddToFavourites = { onAddFavouriteTag(label) }.takeUnless { label.lowercase() in favouriteTags },
                     )
                 }
                 // SY <--
@@ -386,7 +386,7 @@ fun ExpandableMangaDescription(
                                 TagsChip(
                                     modifier = DefaultTagChipModifier,
                                     text = it,
-                                    favourite = it.trim() in favouriteTags,
+                                    favourite = it.trim().lowercase() in favouriteTags,
                                     onClick = {
                                         /* SY --> */ selectedTag = it to it.trim() /* SY <-- */
                                     },
@@ -403,7 +403,7 @@ fun ExpandableMangaDescription(
                             TagsChip(
                                 modifier = DefaultTagChipModifier,
                                 text = it,
-                                /* SY --> */ favourite = it.trim() in favouriteTags, /* SY <-- */
+                                /* SY --> */ favourite = it.trim().lowercase() in favouriteTags, /* SY <-- */
                                 onClick = {
                                     /* SY --> */ selectedTag = it to it.trim() /* SY <-- */
                                 },
@@ -676,10 +676,10 @@ private fun CreatorNames(
     var selectedName by remember(names) { mutableStateOf<String?>(null) }
     val styledNames = buildAnnotatedString {
         if (names.isEmpty()) append(emptyLabel)
-        names.sortedByDescending { it in favouriteAuthors }.forEachIndexed { index, name ->
+        names.sortedByDescending { it.lowercase() in favouriteAuthors }.forEachIndexed { index, name ->
             if (index != 0) append(", ")
             withLink(LinkAnnotation.Clickable(tag = name, linkInteractionListener = { selectedName = name })) {
-                if (name in favouriteAuthors) withStyle(SpanStyle(color = gold)) { append(name) } else append(name)
+                if (name.lowercase() in favouriteAuthors) withStyle(SpanStyle(color = gold)) { append(name) } else append(name)
             }
         }
     }
@@ -696,7 +696,7 @@ private fun CreatorNames(
                 onSearch = { doSearch(name, false) },
                 onGlobalSearch = { doSearch(name, true) },
                 onCopy = { context.copyToClipboard(name, name) },
-                onAddToFavourites = { onAddFavouriteAuthor(name) }.takeUnless { name in favouriteAuthors },
+                onAddToFavourites = { onAddFavouriteAuthor(name) }.takeUnless { name.lowercase() in favouriteAuthors },
             )
         }
     }

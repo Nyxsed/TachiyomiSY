@@ -136,10 +136,10 @@ fun MangaScreen(
         .collectAsStateWithLifecycle(initialValue = emptyList())
     val favouriteTags = remember(favouriteLabels) {
         favouriteLabels.filter { it.kind == FavouritesKind.TAGS.key && !it.excluded && it.referencedGroupId == null }
-            .mapTo(mutableSetOf()) { it.name }
+            .mapTo(mutableSetOf()) { it.name.lowercase() }
     }
     val favouriteAuthors = remember(favouriteLabels) {
-        favouriteLabels.filter { it.kind == FavouritesKind.AUTHORS.key }.mapTo(mutableSetOf()) { it.name }
+        favouriteLabels.filter { it.kind == FavouritesKind.AUTHORS.key }.mapTo(mutableSetOf()) { it.name.lowercase() }
     }
     val onToggleStar: (() -> Unit)? = if (currentManga.favorite) {
         {

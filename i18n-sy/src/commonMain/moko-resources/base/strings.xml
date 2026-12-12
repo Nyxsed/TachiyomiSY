@@ -768,9 +768,14 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="favourites_missing_group">Missing group: %1$s</string>
     <string name="favourites_section_title">%1$s · %2$s</string>
     <string name="favourites_all_time">All time</string>
+    <string name="favourites_reset_visits">Reset visits</string>
+    <string name="favourites_reset_visits_message">Reset reading visits for every manga in favourites?</string>
     <string name="favourites_empty">No entries yet</string>
+    <string name="favourites_no_matches">No matches</string>
     <string name="favourites_merge_authors">Merge authors</string>
     <string name="favourites_sort_frequency">Reading frequency</string>
+    <string name="favourites_sort_manga_count">Manga count</string>
+    <string name="favourites_display_covers">Covers</string>
     <string name="favourites_update_collection">Update collection</string>
     <string name="favourites_updating_collection">Updating collection</string>
     <string name="favourites_edit_group">Edit group</string>

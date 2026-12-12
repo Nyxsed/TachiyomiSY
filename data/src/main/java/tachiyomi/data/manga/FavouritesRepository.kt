@@ -51,7 +51,7 @@ class FavouritesRepository(private val database: Database) {
     }
 
     suspend fun addLabels(kind: String, names: Collection<String>) = database.transaction {
-        names.forEach { queries.addLabel(kind, it) }
+        names.map(::canonicalName).distinct().forEach { queries.addLabel(kind, it) }
     }
 
     suspend fun removeLabels(kind: String, names: List<String>, groupIds: List<String>) = database.transaction {
@@ -66,11 +66,54 @@ class FavouritesRepository(private val database: Database) {
         included: List<Member>,
         excluded: List<Member>,
         requireAll: Boolean,
+        absorbedGroupIds: List<String> = emptyList(),
     ) = database.transaction {
         val id = groupId ?: UUID.randomUUID().toString()
+        val groupName = name.trim()
         queries.deleteGroups(kind, listOf(id))
-        included.forEach { queries.addGroupMember(kind, it.name, id, name, requireAll, false, it.referencedGroupId.orEmpty()) }
-        excluded.forEach { queries.addGroupMember(kind, it.name, id, name, requireAll, true, it.referencedGroupId.orEmpty()) }
+        val mergedLabels = mutableListOf<String>()
+        included.forEach {
+            val memberName = canonicalName(it.name)
+            queries.addGroupMember(kind, memberName, id, groupName, requireAll, false, it.referencedGroupId.orEmpty())
+            if (it.referencedGroupId == null) mergedLabels.add(memberName)
+        }
+        excluded.forEach {
+            queries.addGroupMember(kind, canonicalName(it.name), id, groupName, requireAll, true, it.referencedGroupId.orEmpty())
+        }
+        // Labels merged into a group are no longer favourites of their own.
+        mergedLabels.distinct().chunked(500).forEach { queries.deleteLabels(kind, it) }
+        // Groups merged into this one are gone, their members now live here.
+        absorbedGroupIds.chunked(500).forEach { queries.deleteGroups(kind, it) }
+    }
+
+    suspend fun resetVisits() = queries.resetVisits()
+
+    /**
+     * Rewrites labels saved before names were case-folded: spellings differing only by case become one name,
+     * duplicates inside a group collapse into one member, and a group left with a single plain member
+     * becomes that label again.
+     */
+    suspend fun normalizeLabels() = database.transaction {
+        val labels = labels().awaitAsList()
+        val normalized = foldLabels(labels)
+        if (normalized.sortedWith(labelOrder) == labels.sortedWith(labelOrder)) return@transaction
+        queries.deleteAllLabels()
+        normalized.forEach { label ->
+            val groupId = label.groupId
+            if (groupId == null) {
+                queries.addLabel(label.kind, label.name)
+            } else {
+                queries.addGroupMember(
+                    label.kind,
+                    label.name,
+                    groupId,
+                    label.groupName,
+                    label.requireAll,
+                    label.excluded,
+                    label.referencedGroupId.orEmpty(),
+                )
+            }
+        }
     }
 
     suspend fun splitLabels(kind: String, groupId: String) = database.transaction {
@@ -82,21 +125,33 @@ class FavouritesRepository(private val database: Database) {
         Snapshot(queries.allManga().awaitAsList(), labels().awaitAsList())
     }
 
-    suspend fun restore(snapshot: Snapshot) = database.transaction {
-        snapshot.manga.forEach {
-            queries.restoreManga(it.source_id, it.manga_url, it.starred, it.visits)
-        }
-        for ((key, labels) in snapshot.labels.groupBy { it.kind to it.groupId }) {
-            val (kind, groupId) = key
-            if (groupId.isNullOrEmpty()) {
-                labels.forEach { queries.addLabel(kind, it.name) }
-            } else {
-                queries.deleteGroups(kind, listOf(groupId))
-                labels.forEach {
-                    queries.addGroupMember(kind, it.name, groupId, it.groupName, it.requireAll, it.excluded, it.referencedGroupId.orEmpty())
+    suspend fun restore(snapshot: Snapshot) {
+        database.transaction {
+            snapshot.manga.forEach {
+                queries.restoreManga(it.source_id, it.manga_url, it.starred, it.visits)
+            }
+            for ((key, labels) in snapshot.labels.groupBy { it.kind to it.groupId }) {
+                val (kind, groupId) = key
+                if (groupId.isNullOrEmpty()) {
+                    labels.forEach { queries.addLabel(kind, canonicalName(it.name)) }
+                } else {
+                    queries.deleteGroups(kind, listOf(groupId))
+                    labels.forEach {
+                        queries.addGroupMember(
+                            kind,
+                            canonicalName(it.name),
+                            groupId,
+                            it.groupName,
+                            it.requireAll,
+                            it.excluded,
+                            it.referencedGroupId.orEmpty(),
+                        )
+                    }
                 }
             }
         }
+        // Backups written before names were case-folded can hold duplicate spellings.
+        normalizeLabels()
     }
 
     data class Snapshot(
@@ -118,4 +173,47 @@ class FavouritesRepository(private val database: Database) {
         val key: String
             get() = referencedGroupId?.let { "group/$it" } ?: "label/$name"
     }
+}
+
+private fun canonicalName(name: String) = name.trim().lowercase()
+
+private val labelOrder = compareBy<FavouritesRepository.Label>(
+    { it.kind },
+    { it.groupId.orEmpty() },
+    { it.name },
+    { it.referencedGroupId.orEmpty() },
+    { it.excluded },
+)
+
+/**
+ * Case-folds stored labels: spellings differing only by case become one name, duplicate members of a group
+ * collapse into one (an included spelling wins over an excluded one), and a group left with a single plain
+ * member is returned as that label instead, unless another group still references it.
+ */
+internal fun foldLabels(labels: List<FavouritesRepository.Label>): List<FavouritesRepository.Label> {
+    val folded = mutableListOf<FavouritesRepository.Label>()
+    val referencedGroups = labels.mapNotNullTo(mutableSetOf()) { it.referencedGroupId }
+
+    labels.filter { it.groupId == null }
+        .groupBy { it.kind }
+        .forEach { (_, plain) ->
+            plain.distinctBy { canonicalName(it.name) }
+                .forEach { folded += it.copy(name = canonicalName(it.name)) }
+        }
+
+    labels.filter { it.groupId != null }
+        .groupBy { it.kind to it.groupId }
+        .forEach { (_, rows) ->
+            val members = rows
+                .groupBy { canonicalName(it.name) to it.referencedGroupId }
+                .map { (key, same) -> (same.firstOrNull { !it.excluded } ?: same.first()).copy(name = key.first) }
+            val single = members.singleOrNull()
+            if (single != null && single.referencedGroupId == null && !single.excluded && single.groupId !in referencedGroups) {
+                folded += FavouritesRepository.Label(single.kind, single.name)
+            } else {
+                folded += members
+            }
+        }
+
+    return folded
 }

@@ -127,7 +127,7 @@ internal fun FavouritesGroupEditor(
                         }
                     }
                 }
-                FastScrollLazyColumn(Modifier.heightIn(max = 280.dp)) {
+                FastScrollLazyColumn(Modifier.heightIn(min = 280.dp, max = 360.dp)) {
                     for ((isExcluded, members) in listOf(false to included, true to excluded)) {
                         if (isTagGroup && members.isNotEmpty()) {
                             item(key = isExcluded) {
