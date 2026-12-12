@@ -63,6 +63,8 @@ import mihon.icons.materialsymbols.rounded.Book
 import mihon.icons.materialsymbols.rounded.DeleteSweep
 import mihon.icons.materialsymbols.rounded.Edit
 import mihon.icons.materialsymbols.rounded.Person
+import mihon.icons.sy.custommaterialsymbols.SYCustomMaterialSymbols
+import mihon.icons.sy.custommaterialsymbols.rounded.AccountTree
 import tachiyomi.data.manga.FavouritesRepository.Member
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
@@ -97,6 +99,7 @@ fun FavouritesTab() {
                             data = data,
                             frequent = frequent,
                             onOpenList = { navigator.push(FavouritesListRoute(it, frequent)) },
+                            onOpenTagGraph = { navigator.push(TagGraphRoute) },
                             onOpenManga = { navigator.push(MangaRoute(it)) },
                         )
                     }
@@ -111,6 +114,7 @@ private fun FavouritesPreview(
     data: FavouritesData,
     frequent: Boolean,
     onOpenList: (FavouritesKind) -> Unit,
+    onOpenTagGraph: () -> Unit,
     onOpenManga: (Long) -> Unit,
 ) {
     val titles = if (frequent) data.frequentManga else data.starredManga
@@ -131,6 +135,13 @@ private fun FavouritesPreview(
                     Icon(
                         MaterialSymbols.Rounded.DeleteSweep,
                         contentDescription = stringResource(SYMR.strings.favourites_reset_visits),
+                    )
+                }
+            } else {
+                IconButton(onClick = onOpenTagGraph) {
+                    Icon(
+                        SYCustomMaterialSymbols.Rounded.AccountTree,
+                        contentDescription = stringResource(SYMR.strings.favourites_tag_graph),
                     )
                 }
             }
@@ -527,7 +538,12 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
 
 @Composable
 fun FavouritesTitlesScreen(route: FavouritesTitlesRoute) {
-    LibraryTab(collection = route, collectionTitle = route.name.orEmpty())
+    val title = if (route.tagNodes.isNotEmpty()) {
+        stringResource(SYMR.strings.favourites_tag_graph)
+    } else {
+        route.name.orEmpty()
+    }
+    LibraryTab(collection = route, collectionTitle = title)
 }
 
 @Composable
@@ -696,7 +712,7 @@ private fun LocalMangaCover(manga: Manga, modifier: Modifier = Modifier, onClick
 }
 
 @Composable
-private fun LabelPreviews(previews: List<FavouritesManga>, onOpenManga: (Long) -> Unit) {
+internal fun LabelPreviews(previews: List<FavouritesManga>, onOpenManga: (Long) -> Unit) {
     Row(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         modifier = Modifier.padding(start = 16.dp, end = 16.dp, bottom = 12.dp),

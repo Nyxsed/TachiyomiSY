@@ -81,4 +81,12 @@
         <item quantity="one">%1$d visit</item>
         <item quantity="other">%1$d visits</item>
     </plurals>
+    <plurals name="favourites_tag_graph_selected">
+        <item quantity="one">%1$d tag selected</item>
+        <item quantity="other">%1$d tags selected</item>
+    </plurals>
+    <plurals name="favourites_tag_graph_manga">
+        <item quantity="one">%1$d manga</item>
+        <item quantity="other">%1$d manga</item>
+    </plurals>
 </resources>

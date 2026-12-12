@@ -25,4 +25,9 @@ class FavouritesPreferences(private val preferenceStore: PreferenceStore) {
 
     fun display(kind: FavouritesKind): Preference<FavouritesDisplay> =
         preferenceStore.getEnum("favourites_display_${kind.key}", FavouritesDisplay.LIST)
+
+    fun tagGraphFavouritesOnly(): Preference<Boolean> =
+        preferenceStore.getBoolean("favourites_tag_graph_only_favourites", true)
+
+    fun savedTagGraphs(): Preference<String> = preferenceStore.getString("favourites_tag_graphs", "[]")
 }

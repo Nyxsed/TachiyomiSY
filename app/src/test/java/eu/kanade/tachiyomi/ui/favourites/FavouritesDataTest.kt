@@ -165,6 +165,47 @@ class FavouritesDataTest {
     }
 
     @Test
+    fun `tag graph narrows tags to the titles sharing every selected node`() {
+        val library = listOf(
+            listOf("Action"),
+            listOf("Action", "Comedy"),
+            listOf("Action", "Comedy", "Drama"),
+            listOf("Comedy", "Drama"),
+            listOf("Drama"),
+            listOf("Action", "Drama"),
+        ).mapIndexed { index, tags ->
+            Manga.create().copy(id = index + 1L, ogTitle = "Title ${index + 1}", ogGenre = tags)
+        }
+        val data = FavouritesData(
+            library = library,
+            snapshot = FavouritesRepository.Snapshot(
+                emptyList(),
+                listOf(
+                    Label("tag", "Action"),
+                    Label("tag", "Comedy", "funny", "Funny"),
+                    Label("tag", "Drama", "funny", "Funny"),
+                ),
+            ),
+        )
+        val action = FavouritesTagNode("action")
+        val funny = FavouritesTagNode("Funny", "funny")
+        val entries: (Boolean, List<FavouritesTagNode>) -> Map<String, Int> = { favouritesOnly, nodes ->
+            data.tagGraphEntries(favouritesOnly, nodes, FavouritesSort.NAME, descending = false, randomSeed = 0)
+                .associate { it.label.name to it.count }
+        }
+
+        entries(true, emptyList()) shouldBe mapOf("Funny" to 5, "action" to 4)
+        entries(true, listOf(action)) shouldBe mapOf("Funny" to 3, "action" to 4)
+        entries(true, listOf(funny)) shouldBe mapOf("Funny" to 5, "action" to 3)
+        entries(true, listOf(action, funny)) shouldBe mapOf("Funny" to 3, "action" to 3)
+        entries(false, listOf(action)) shouldBe mapOf("action" to 4, "comedy" to 2, "drama" to 2)
+        data.tagGraphManga(listOf(action, funny)).map { it.manga.id } shouldBe listOf(2L, 3L, 6L)
+        data.titles(
+            FavouritesTitlesRoute(FavouritesListRoute(FavouritesKind.TAGS, false), tagNodes = listOf(action, funny)),
+        ).map { it.manga.id } shouldBe listOf(2L, 3L, 6L)
+    }
+
+    @Test
     fun `groups stay on top and are sorted by name, manga count or randomly`() {
         val library = listOf(
             listOf("Action"),

@@ -31,7 +31,15 @@ data class FavouritesTitlesRoute(
     val name: String? = null,
     val groupId: String? = null,
     val individual: Boolean = false,
+    val tagNodes: List<FavouritesTagNode> = emptyList(),
 ) : NavKey
+
+/** A node of the tag graph: one tag, or a favourites group standing for any of its tags. */
+@Serializable
+data class FavouritesTagNode(val name: String, val groupId: String? = null)
+
+@Serializable
+data object TagGraphRoute : NavKey
 
 @Serializable
 enum class FavouritesKind(val key: String) {
@@ -68,6 +76,14 @@ internal data class FavouritesLabel(
     val asMember = Member(name, groupId)
     val canBeReferenced = groupId != null && !requireAll && members.isNotEmpty() &&
         members.none { it.referencedGroupId != null } && excluded.none { it.referencedGroupId != null }
+}
+
+internal data class FavouritesTagGraphEntry(
+    val label: FavouritesLabel,
+    /** Titles matching the selected graph nodes and this label. */
+    val manga: List<FavouritesManga>,
+) {
+    val count: Int get() = manga.size
 }
 
 internal class FavouritesData(library: List<Manga>, snapshot: FavouritesRepository.Snapshot) {
@@ -213,11 +229,62 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
         return if (id == null) index(kind)[canonicalLabelName(member.name)].orEmpty().size else tagGroup(id)?.manga.orEmpty().size
     }
 
+    /** Tags listed by the graph, narrowed to the ones still present together with every selected node. */
+    fun tagGraphEntries(
+        favouritesOnly: Boolean,
+        nodes: List<FavouritesTagNode>,
+        sort: FavouritesSort,
+        descending: Boolean,
+        randomSeed: Int,
+    ): List<FavouritesTagGraphEntry> {
+        val candidates = if (favouritesOnly) savedTags else allTagLabels()
+        val matchIds = if (nodes.isEmpty()) {
+            null
+        } else {
+            tagGraphManga(nodes).mapTo(mutableSetOf()) { it.manga.id }
+        }
+        val entries = candidates.mapNotNull { label ->
+            val titles = if (matchIds == null) label.manga else label.manga.filter { it.manga.id in matchIds }
+            titles.takeIf { it.isNotEmpty() }?.let { FavouritesTagGraphEntry(label, it) }
+        }
+        val random = Random(randomSeed)
+        fun List<FavouritesTagGraphEntry>.ordered() = when (sort) {
+            FavouritesSort.NAME ->
+                sortedBy { it.label.name.lowercase() }.let { if (descending) it.reversed() else it }
+            FavouritesSort.MANGA_COUNT ->
+                sortedWith(compareBy<FavouritesTagGraphEntry> { it.count }.thenBy { it.label.name.lowercase() })
+                    .let { if (descending) it.reversed() else it }
+            FavouritesSort.RANDOM -> shuffled(random)
+        }
+        return entries.filter { it.label.groupId != null }.ordered() +
+            entries.filter { it.label.groupId == null }.ordered()
+    }
+
+    fun tagGraphManga(nodes: List<FavouritesTagNode>): List<FavouritesManga> {
+        if (nodes.isEmpty()) return manga
+        var matches = manga
+        for (node in nodes) {
+            val ids = nodeManga(node).mapTo(mutableSetOf()) { it.manga.id }
+            matches = matches.filter { it.manga.id in ids }
+            if (matches.isEmpty()) break
+        }
+        return matches
+    }
+
+    private fun nodeManga(node: FavouritesTagNode): List<FavouritesManga> {
+        val groupId = node.groupId
+        return if (groupId == null) tags[canonicalLabelName(node.name)].orEmpty() else tagGroup(groupId)?.manga.orEmpty()
+    }
+
+    private fun allTagLabels(): List<FavouritesLabel> =
+        tags.map { (name, titles) -> FavouritesLabel(name, listOf(Member(name)), titles) }
+
     fun allLabels(kind: FavouritesKind): List<String> = (index(kind).keys + addedLabels(kind)).sorted()
 
     fun titles(route: FavouritesTitlesRoute): List<FavouritesManga> {
         val (kind, frequent) = route.list
         if (kind == FavouritesKind.MANGA) return if (frequent) frequentManga else starredManga
+        if (route.tagNodes.isNotEmpty()) return tagGraphManga(route.tagNodes)
         if (route.individual) return index(kind)[canonicalLabelName(route.name.orEmpty())].orEmpty()
         return labels(kind, frequent).firstOrNull {
             if (route.groupId == null) it.groupId == null && it.name == route.name else it.groupId == route.groupId
