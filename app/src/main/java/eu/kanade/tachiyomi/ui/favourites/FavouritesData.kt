@@ -1,6 +1,7 @@
 package eu.kanade.tachiyomi.ui.favourites
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -159,6 +160,10 @@ internal class FavouritesData(
     private val savedTags = savedGroups(FavouritesKind.TAGS)
     private val savedAuthors = savedGroups(FavouritesKind.AUTHORS)
 
+    // Built once here, off the UI thread, instead of on every visit to a favourites screen.
+    private val frequentTags = buildFrequentLabels(FavouritesKind.TAGS)
+    private val frequentAuthors = buildFrequentLabels(FavouritesKind.AUTHORS)
+
     val starredManga = manga.filter { it.starred }
     val frequentManga = manga.filter { it.visits > 0 }.sortedByDescending { it.visits }
     val graphs: List<SavedTagGraph> = snapshot.graphs
@@ -194,7 +199,13 @@ internal class FavouritesData(
         FavouritesKind.MANGA -> emptyList()
     }
 
-    private fun frequentLabels(kind: FavouritesKind): List<FavouritesLabel> {
+    private fun frequentLabels(kind: FavouritesKind): List<FavouritesLabel> = when (kind) {
+        FavouritesKind.TAGS -> frequentTags
+        FavouritesKind.AUTHORS -> frequentAuthors
+        FavouritesKind.MANGA -> emptyList()
+    }
+
+    private fun buildFrequentLabels(kind: FavouritesKind): List<FavouritesLabel> {
         val titlesByLabel = index(kind)
         val authorGroups = if (kind == FavouritesKind.AUTHORS) {
             savedAuthors.filter { it.groupId != null }
@@ -468,15 +479,7 @@ internal class FavouritesData(
 
 @Composable
 internal fun favouritesData(): FavouritesData? {
-    val graph = LocalContext.current.appGraph
-    val repository = graph.favouritesRepository
-    val aliases = graph.libraryPreferences.tagAliases()
-    val data = remember(repository, aliases) {
-        flow {
-            // Folds labels saved before names were case-insensitive before anything reads them.
-            repository.normalizeLabels()
-            emitAll(combine(repository.library(), repository.observe(), aliases.changes(), ::FavouritesData))
-        }.flowOn(Dispatchers.Default)
-    }.collectAsStateWithLifecycle(initialValue = null)
-    return data.value
+    val source = LocalContext.current.appGraph.favouritesDataSource
+    val data by source.data.collectAsStateWithLifecycle()
+    return data
 }

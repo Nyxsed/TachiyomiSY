@@ -40,6 +40,7 @@ import eu.kanade.tachiyomi.network.JavaScriptEngine
 import eu.kanade.tachiyomi.network.NetworkHelper
 import eu.kanade.tachiyomi.network.NetworkPreferences
 import eu.kanade.tachiyomi.ui.base.delegate.SecureActivityDelegateImpl
+import eu.kanade.tachiyomi.ui.favourites.FavouritesDataSource
 import eu.kanade.tachiyomi.ui.favourites.FavouritesPreferences
 import eu.kanade.tachiyomi.ui.main.MainActivity
 import eu.kanade.tachiyomi.ui.reader.ReaderActivity
@@ -131,6 +132,7 @@ interface AppGraph : ViewModelGraph {
     // SY -->
     val favouritesRepository: FavouritesRepository
     val favouritesPreferences: FavouritesPreferences
+    val favouritesDataSource: FavouritesDataSource
     val findLibraryDuplicates: FindLibraryDuplicates
     val mergeLibraryEntries: MergeLibraryEntries
     val updateManga: UpdateManga
