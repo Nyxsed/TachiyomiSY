@@ -37,6 +37,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -88,6 +89,7 @@ fun TagGraphScreen() {
     var showSaveGraph by rememberSaveable { mutableStateOf(false) }
     var showSavedGraphs by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    var excludeMode by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable(stateSaver = tagNodesSaver) {
         mutableStateOf(emptyList<FavouritesTagNode>())
     }
@@ -176,6 +178,24 @@ fun TagGraphScreen() {
                         Text(stringResource(SYMR.strings.favourites_tag_graph_all_tags))
                     }
                 }
+                SingleChoiceSegmentedButtonRow(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                ) {
+                    SegmentedButton(
+                        selected = !excludeMode,
+                        onClick = { excludeMode = false },
+                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    ) {
+                        Text(stringResource(SYMR.strings.favourites_tag_graph_include))
+                    }
+                    SegmentedButton(
+                        selected = excludeMode,
+                        onClick = { excludeMode = true },
+                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    ) {
+                        Text(stringResource(SYMR.strings.favourites_tag_graph_exclude))
+                    }
+                }
             }
         },
         bottomBar = {
@@ -229,6 +249,14 @@ fun TagGraphScreen() {
                             selected = true,
                             onClick = { selected = selected - node },
                             label = { Text(node.displayName()) },
+                            colors = if (node.excluded) {
+                                InputChipDefaults.inputChipColors(
+                                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                                    labelColor = MaterialTheme.colorScheme.onErrorContainer,
+                                )
+                            } else {
+                                InputChipDefaults.inputChipColors()
+                            },
                             trailingIcon = {
                                 Icon(
                                     MaterialSymbols.Rounded.Close,
@@ -267,8 +295,10 @@ fun TagGraphScreen() {
                         key = { entry -> entry.label.groupId?.let { "group/$it" } ?: "label/${entry.label.name}" },
                     ) { entry ->
                         val label = entry.label
-                        val node = label.asTagNode()
-                        val isSelected = node in selected
+                        val existing = selected.firstOrNull { it.name == label.name && it.groupId == label.groupId }
+                        val isSelected = existing != null
+                        // Excluding every title still in the graph would leave nothing to show.
+                        val emptiesSelection = excludeMode && !isSelected && entry.count == matches.size
                         Column {
                             ListItem(
                                 headlineContent = { Text(label.name) },
@@ -317,7 +347,18 @@ fun TagGraphScreen() {
                                         },
                                     )
                                 },
-                                trailingContent = { Text(entry.count.toString()) },
+                                trailingContent = {
+                                    Text(
+                                        stringResource(
+                                            if (excludeMode) {
+                                                SYMR.strings.favourites_tag_graph_removes
+                                            } else {
+                                                SYMR.strings.favourites_tag_graph_keeps
+                                            },
+                                            entry.count,
+                                        ),
+                                    )
+                                },
                                 colors = ListItemDefaults.colors(
                                     containerColor = if (isSelected) {
                                         MaterialTheme.colorScheme.primaryContainer
@@ -325,9 +366,15 @@ fun TagGraphScreen() {
                                         MaterialTheme.colorScheme.surface
                                     },
                                 ),
-                                modifier = Modifier.clickable(role = Role.Button) {
-                                    selected = if (isSelected) selected - node else selected + node
-                                },
+                                modifier = Modifier
+                                    .alpha(if (emptiesSelection) 0.4f else 1f)
+                                    .clickable(enabled = !emptiesSelection, role = Role.Button) {
+                                        selected = if (existing != null) {
+                                            selected - existing
+                                        } else {
+                                            selected + FavouritesTagNode(label.name, label.groupId, excludeMode)
+                                        }
+                                    },
                             )
                             if (display == FavouritesDisplay.PREVIEWS) {
                                 LabelPreviews(entry.manga.take(3), onOpenManga = { navigator.push(MangaRoute(it)) })
@@ -369,7 +416,7 @@ fun TagGraphScreen() {
 
     if (showSaveGraph) {
         SaveTagGraphDialog(
-            initialName = selected.joinToString(" + ") { it.name },
+            initialName = selected.joinToString(" + ") { if (it.excluded) "−${it.name}" else it.name },
             onSave = { name ->
                 val newGraph = SavedTagGraph(name, favouritesOnly, selected.toList())
                 val updated = listOf(newGraph) + savedGraphs.filterNot { it.name.equals(name, ignoreCase = true) }
@@ -485,20 +532,21 @@ private fun SavedTagGraph.nodeNames(): String {
 }
 
 private val tagNodesSaver = listSaver<List<FavouritesTagNode>, String>(
-    save = { nodes -> nodes.map { node -> node.groupId?.let { "$it\u0000${node.name}" } ?: node.name } },
+    save = { nodes ->
+        nodes.map { node -> "${node.groupId.orEmpty()}\u0000${node.excluded}\u0000${node.name}" }
+    },
     restore = { saved ->
         saved.map { encoded ->
-            val separator = encoded.indexOf('\u0000')
-            if (separator < 0) {
-                FavouritesTagNode(encoded)
-            } else {
-                FavouritesTagNode(encoded.substring(separator + 1), encoded.substring(0, separator))
-            }
+            val groupId = encoded.substringBefore('\u0000')
+            val rest = encoded.substringAfter('\u0000')
+            FavouritesTagNode(
+                name = rest.substringAfter('\u0000'),
+                groupId = groupId.ifEmpty { null },
+                excluded = rest.substringBefore('\u0000').toBoolean(),
+            )
         }
     },
 )
-
-private fun FavouritesLabel.asTagNode(): FavouritesTagNode = FavouritesTagNode(name, groupId)
 
 @Composable
 private fun FavouritesTagNode.displayName(): String =

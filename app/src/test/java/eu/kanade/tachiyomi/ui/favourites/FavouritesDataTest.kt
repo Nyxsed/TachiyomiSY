@@ -237,6 +237,34 @@ class FavouritesDataTest {
     }
 
     @Test
+    fun `tag graph excludes titles carrying any excluded node`() {
+        val library = listOf(
+            listOf("Action"),
+            listOf("Action", "Comedy"),
+            listOf("Action", "Comedy", "Drama"),
+            listOf("Comedy", "Drama"),
+            listOf("Drama"),
+            listOf("Action", "Drama"),
+        ).mapIndexed { index, tags ->
+            Manga.create().copy(id = index + 1L, ogTitle = "Title ${index + 1}", ogGenre = tags)
+        }
+        val data = FavouritesData(
+            library = library,
+            snapshot = FavouritesRepository.Snapshot(emptyList(), emptyList()),
+        )
+        val action = FavouritesTagNode("action")
+        val drama = FavouritesTagNode("drama", excluded = true)
+        val comedy = FavouritesTagNode("comedy", excluded = true)
+
+        data.tagGraphManga(listOf(action)).map { it.manga.id } shouldBe listOf(1L, 2L, 3L, 6L)
+        data.tagGraphManga(listOf(action, drama)).map { it.manga.id } shouldBe listOf(1L, 2L)
+        data.tagGraphManga(listOf(action, drama, comedy)).map { it.manga.id } shouldBe listOf(1L)
+        data.tagGraphManga(listOf(drama)).map { it.manga.id } shouldBe listOf(1L, 2L)
+        data.tagGraphEntries(false, listOf(action, drama), FavouritesSort.NAME, descending = false, randomSeed = 0)
+            .map { it.label.name to it.count } shouldBe listOf("action" to 2, "comedy" to 1)
+    }
+
+    @Test
     fun `groups stay on top and are sorted by name, manga count or randomly`() {
         val library = listOf(
             listOf("Action"),

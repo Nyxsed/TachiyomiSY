@@ -37,7 +37,11 @@ data class FavouritesTitlesRoute(
 
 /** A node of the tag graph: one tag, or a favourites group standing for any of its tags. */
 @Serializable
-data class FavouritesTagNode(val name: String, val groupId: String? = null)
+data class FavouritesTagNode(
+    val name: String,
+    val groupId: String? = null,
+    val excluded: Boolean = false,
+)
 
 @Serializable
 data object TagGraphRoute : NavKey
@@ -269,11 +273,14 @@ internal class FavouritesData(
         if (nodes.isEmpty()) return manga
         var matches = manga
         for (node in nodes) {
+            if (node.excluded) continue
             val ids = nodeManga(node).mapTo(mutableSetOf()) { it.manga.id }
             matches = matches.filter { it.manga.id in ids }
             if (matches.isEmpty()) break
         }
-        return matches
+        val excludedIds = nodes.filter { it.excluded }
+            .flatMapTo(mutableSetOf()) { nodeManga(it).map { title -> title.manga.id } }
+        return if (excludedIds.isEmpty()) matches else matches.filterNot { it.manga.id in excludedIds }
     }
 
     private fun nodeManga(node: FavouritesTagNode): List<FavouritesManga> {
