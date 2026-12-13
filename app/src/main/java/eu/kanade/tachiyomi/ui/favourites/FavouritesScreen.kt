@@ -1,6 +1,8 @@
 package eu.kanade.tachiyomi.ui.favourites
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -41,8 +43,14 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -229,6 +237,7 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
     val repository = graph.favouritesRepository
     val preferences = graph.favouritesPreferences
     val navigator = LocalNavigator.current
+    val haptic = LocalHapticFeedback.current
     val canEditLabels = !route.frequent
     val isTagList = route.kind == FavouritesKind.TAGS
     val mergeTitle = stringResource(
@@ -266,6 +275,8 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
         selected.any { if (label.groupId != null) it.groupId == label.groupId else it.groupId == null && it.name == label.name }
     }
     val selectedGroup = selection.singleOrNull()?.groupId
+
+    BackHandler(enabled = selection.isNotEmpty()) { selected = emptySet() }
 
     FavouritesScaffold(
         title = title,
@@ -357,7 +368,7 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
                     }
                 }
                 items(visibleLabels, key = { it.groupId?.let { id -> "group/$id" } ?: "label/${it.name}" }) { label ->
-                    val checked = label in selection
+                    val isSelected = label in selection
                     val previews = if (display == FavouritesDisplay.PREVIEWS) label.manga.take(3) else emptyList()
                     Column {
                         ListItem(
@@ -396,14 +407,7 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
                                 null
                             },
                             leadingContent = if (canEditLabels) {
-                                {
-                                    Checkbox(
-                                        checked = checked,
-                                        onCheckedChange = {
-                                            selected = if (it) (selection + label).toSet() else (selection - label).toSet()
-                                        },
-                                    )
-                                }
+                                null
                             } else {
                                 { Icon(route.kind.icon(), contentDescription = null) }
                             },
@@ -424,9 +428,29 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
                                     }
                                 }
                             },
-                            modifier = Modifier.clickable {
-                                navigator.push(FavouritesTitlesRoute(route, label.name, label.groupId))
-                            },
+                            modifier = Modifier
+                                .selectionOutline(isSelected)
+                                .combinedClickable(
+                                    onClick = {
+                                        if (selection.isNotEmpty()) {
+                                            selected = if (isSelected) {
+                                                (selection - label).toSet()
+                                            } else {
+                                                (selection + label).toSet()
+                                            }
+                                        } else {
+                                            navigator.push(FavouritesTitlesRoute(route, label.name, label.groupId))
+                                        }
+                                    },
+                                    onLongClick = if (canEditLabels) {
+                                        {
+                                            if (!isSelected) selected = (selection + label).toSet()
+                                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        }
+                                    } else {
+                                        null
+                                    },
+                                ),
                         )
                         if (previews.isNotEmpty()) {
                             LabelPreviews(previews, onOpenManga = { navigator.push(MangaRoute(it)) })
@@ -796,6 +820,23 @@ private fun FavouritesKind.icon(): ImageVector = when (this) {
 @Composable
 private fun visitsText(visits: Long) =
     pluralStringResource(SYMR.plurals.favourites_visits, visits.coerceAtMost(Int.MAX_VALUE.toLong()).toInt(), visits)
+
+@Composable
+private fun Modifier.selectionOutline(isSelected: Boolean): Modifier {
+    if (!isSelected) return this
+    val color = MaterialTheme.colorScheme.secondary
+    // ListItem paints its own background, so the outline goes over its content to stay visible.
+    return drawWithContent {
+        drawContent()
+        val stroke = 2.dp.toPx()
+        drawRect(
+            color = color,
+            topLeft = Offset(stroke / 2f, stroke / 2f),
+            size = Size(size.width - stroke, size.height - stroke),
+            style = Stroke(width = stroke),
+        )
+    }
+}
 
 @Composable
 private fun AllTimeLabel() {
