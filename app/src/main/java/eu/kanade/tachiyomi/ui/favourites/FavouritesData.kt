@@ -44,7 +44,10 @@ data class FavouritesTagNode(
 )
 
 @Serializable
-data object TagGraphRoute : NavKey
+data object TagGraphsRoute : NavKey
+
+@Serializable
+data class TagGraphRoute(val name: String? = null) : NavKey
 
 @Serializable
 enum class FavouritesKind(val key: String) {

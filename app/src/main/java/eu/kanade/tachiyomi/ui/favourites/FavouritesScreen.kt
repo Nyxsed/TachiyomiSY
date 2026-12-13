@@ -72,8 +72,6 @@ import mihon.icons.materialsymbols.rounded.Delete
 import mihon.icons.materialsymbols.rounded.DeleteSweep
 import mihon.icons.materialsymbols.rounded.Edit
 import mihon.icons.materialsymbols.rounded.Person
-import mihon.icons.sy.custommaterialsymbols.SYCustomMaterialSymbols
-import mihon.icons.sy.custommaterialsymbols.rounded.AccountTree
 import mihon.icons.sy.materialsymbols.SYMaterialSymbols
 import mihon.icons.sy.materialsymbols.automirroredrounded.CallMerge
 import tachiyomi.data.manga.FavouritesRepository.Member
@@ -111,10 +109,17 @@ fun FavouritesTab() {
                             data = data,
                             frequent = frequent,
                             onOpenList = { navigator.push(FavouritesListRoute(it, frequent)) },
-                            onOpenTagGraph = { navigator.push(TagGraphRoute) },
                             onOpenManga = { navigator.push(MangaRoute(it)) },
                         )
                     }
+                }
+                item {
+                    TagGraphPreview(
+                        data = data,
+                        onOpenAll = { navigator.push(TagGraphsRoute) },
+                        onOpenGraph = { navigator.push(TagGraphRoute(it)) },
+                        onNewGraph = { navigator.push(TagGraphRoute()) },
+                    )
                 }
             }
         }
@@ -126,7 +131,6 @@ private fun FavouritesPreview(
     data: FavouritesData,
     frequent: Boolean,
     onOpenList: (FavouritesKind) -> Unit,
-    onOpenTagGraph: () -> Unit,
     onOpenManga: (Long) -> Unit,
 ) {
     val titles = if (frequent) data.frequentManga else data.starredManga
@@ -147,13 +151,6 @@ private fun FavouritesPreview(
                     Icon(
                         MaterialSymbols.Rounded.DeleteSweep,
                         contentDescription = stringResource(SYMR.strings.favourites_reset_visits),
-                    )
-                }
-            } else {
-                IconButton(onClick = onOpenTagGraph) {
-                    Icon(
-                        SYCustomMaterialSymbols.Rounded.AccountTree,
-                        contentDescription = stringResource(SYMR.strings.favourites_tag_graph),
                     )
                 }
             }
@@ -198,6 +195,55 @@ private fun FavouritesPreview(
         )
     }
 }
+
+@Composable
+private fun TagGraphPreview(
+    data: FavouritesData,
+    onOpenAll: () -> Unit,
+    onOpenGraph: (String) -> Unit,
+    onNewGraph: () -> Unit,
+) {
+    val context = LocalContext.current
+    val preferences = context.appGraph.favouritesPreferences
+    val savedGraphsRaw by remember(preferences) { preferences.savedTagGraphs() }.collectAsState()
+    val savedGraphs = remember(savedGraphsRaw) { decodeSavedTagGraphs(savedGraphsRaw) }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(SYMR.strings.favourites_tag_graph),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f).padding(bottom = 8.dp),
+            )
+            IconButton(onClick = onOpenAll) {
+                Icon(MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null)
+            }
+        }
+        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+            Column {
+                for (graph in savedGraphs.take(graphPreviewCount)) {
+                    val count = remember(data, graph) { data.tagGraphManga(graph.nodes).size }
+                    ListItem(
+                        headlineContent = { Text(graph.name) },
+                        supportingContent = {
+                            Text(pluralStringResource(SYMR.plurals.favourites_tag_graph_manga, count, count))
+                        },
+                        trailingContent = {
+                            Icon(MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null)
+                        },
+                        modifier = Modifier.clickable(role = Role.Button) { onOpenGraph(graph.name) },
+                    )
+                }
+                ListItem(
+                    headlineContent = { Text(stringResource(SYMR.strings.favourites_tag_graph_new)) },
+                    leadingContent = { Icon(MaterialSymbols.Rounded.Add, contentDescription = null) },
+                    modifier = Modifier.clickable(role = Role.Button, onClick = onNewGraph),
+                )
+            }
+        }
+    }
+}
+
+private const val graphPreviewCount = 3
 
 @Composable
 private fun PreviewRow(kind: FavouritesKind, preview: String = "", onClick: () -> Unit) {

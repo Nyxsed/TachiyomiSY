@@ -785,10 +785,10 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="favourites_tag_graph_all_tags">All tags</string>
     <string name="favourites_tag_graph_show_manga">Show manga</string>
     <string name="favourites_tag_graph_save">Save graph</string>
-    <string name="favourites_tag_graph_saved">Saved graphs</string>
     <string name="favourites_tag_graph_name">Graph name</string>
     <string name="favourites_tag_graph_no_saved">No saved graphs</string>
     <string name="favourites_tag_graph_delete">Delete graph</string>
+    <string name="favourites_tag_graph_new">New graph</string>
     <string name="favourites_tag_graph_include">Include</string>
     <string name="favourites_tag_graph_exclude">Except</string>
     <string name="favourites_tag_graph_keeps">→ %1$d</string>

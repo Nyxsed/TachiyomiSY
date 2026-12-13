@@ -29,6 +29,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -70,12 +71,17 @@ import kotlin.random.Random
  * SY-specific file
  */
 @Composable
-fun TagGraphScreen() {
+fun TagGraphScreen(route: TagGraphRoute) {
     val data = favouritesData()
     val context = LocalContext.current
     val graph = context.appGraph
     val preferences = graph.favouritesPreferences
     val navigator = LocalNavigator.current
+    val savedGraph = remember(route.name) {
+        route.name?.let { name ->
+            decodeSavedTagGraphs(preferences.savedTagGraphs().get()).firstOrNull { it.name == name }
+        }
+    }
 
     val favouritesOnly by remember(preferences) { preferences.tagGraphFavouritesOnly() }.collectAsState()
     val sort by remember(preferences) { preferences.sort(FavouritesKind.TAGS) }.collectAsState()
@@ -87,14 +93,27 @@ fun TagGraphScreen() {
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showSaveGraph by rememberSaveable { mutableStateOf(false) }
-    var showSavedGraphs by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var excludeMode by rememberSaveable { mutableStateOf(false) }
-    var selected by rememberSaveable(stateSaver = tagNodesSaver) {
-        mutableStateOf(emptyList<FavouritesTagNode>())
+    var selected by rememberSaveable(route.name, stateSaver = tagNodesSaver) {
+        mutableStateOf(savedGraph?.nodes.orEmpty())
     }
-    val savedGraphsRaw by remember(preferences) { preferences.savedTagGraphs() }.collectAsState()
-    val savedGraphs = remember(savedGraphsRaw) { decodeSavedTagGraphs(savedGraphsRaw) }
+    LaunchedEffect(savedGraph) {
+        if (savedGraph != null) {
+            graph.appScope.launch(Dispatchers.IO) { preferences.tagGraphFavouritesOnly().set(savedGraph.favouritesOnly) }
+        }
+    }
+    fun save(name: String) {
+        val graphName = name.trim()
+        val updated = SavedTagGraph(graphName, favouritesOnly, selected.toList())
+        val others = decodeSavedTagGraphs(preferences.savedTagGraphs().get()).filterNot {
+            it.name.equals(route.name.orEmpty(), ignoreCase = true) || it.name.equals(graphName, ignoreCase = true)
+        }
+        graph.appScope.launch(Dispatchers.IO) {
+            preferences.savedTagGraphs().set(encodeSavedTagGraphs(listOf(updated) + others))
+        }
+        showSaveGraph = false
+    }
 
     val entries = remember(data, favouritesOnly, selected, sort, descending, randomSeed) {
         data?.tagGraphEntries(
@@ -126,7 +145,7 @@ fun TagGraphScreen() {
                     onChangeSearchQuery = { searchQuery = it },
                     titleContent = {
                         Text(
-                            stringResource(SYMR.strings.favourites_tag_graph),
+                            savedGraph?.name ?: stringResource(SYMR.strings.favourites_tag_graph),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -141,12 +160,6 @@ fun TagGraphScreen() {
                                     contentDescription = stringResource(SYMR.strings.favourites_tag_graph_save),
                                 )
                             }
-                        }
-                        IconButton(onClick = { showSavedGraphs = true }) {
-                            Icon(
-                                MaterialSymbols.Rounded.Bookmark,
-                                contentDescription = stringResource(SYMR.strings.favourites_tag_graph_saved),
-                            )
                         }
                         IconButton(onClick = { showSettings = true }) {
                             Icon(
@@ -416,36 +429,10 @@ fun TagGraphScreen() {
 
     if (showSaveGraph) {
         SaveTagGraphDialog(
-            initialName = selected.joinToString(" + ") { if (it.excluded) "−${it.name}" else it.name },
-            onSave = { name ->
-                val newGraph = SavedTagGraph(name, favouritesOnly, selected.toList())
-                val updated = listOf(newGraph) + savedGraphs.filterNot { it.name.equals(name, ignoreCase = true) }
-                graph.appScope.launch(Dispatchers.IO) {
-                    preferences.savedTagGraphs().set(encodeSavedTagGraphs(updated))
-                }
-                showSaveGraph = false
-            },
+            initialName = savedGraph?.name
+                ?: selected.joinToString(" + ") { if (it.excluded) "−${it.name}" else it.name },
+            onSave = ::save,
             onDismiss = { showSaveGraph = false },
-        )
-    }
-
-    if (showSavedGraphs) {
-        SavedTagGraphsDialog(
-            graphs = savedGraphs,
-            onOpen = { savedGraph ->
-                selected = savedGraph.nodes
-                graph.appScope.launch(Dispatchers.IO) {
-                    preferences.tagGraphFavouritesOnly().set(savedGraph.favouritesOnly)
-                }
-                showSavedGraphs = false
-            },
-            onDelete = { savedGraph ->
-                val updated = savedGraphs.filterNot { it.name == savedGraph.name }
-                graph.appScope.launch(Dispatchers.IO) {
-                    preferences.savedTagGraphs().set(encodeSavedTagGraphs(updated))
-                }
-            },
-            onDismiss = { showSavedGraphs = false },
         )
     }
 }
@@ -479,54 +466,11 @@ private fun SaveTagGraphDialog(
 }
 
 @Composable
-private fun SavedTagGraphsDialog(
-    graphs: List<SavedTagGraph>,
-    onOpen: (SavedTagGraph) -> Unit,
-    onDelete: (SavedTagGraph) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(SYMR.strings.favourites_tag_graph_saved)) },
-        text = {
-            if (graphs.isEmpty()) {
-                Text(
-                    stringResource(SYMR.strings.favourites_tag_graph_no_saved),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                FastScrollLazyColumn(Modifier.heightIn(max = 420.dp)) {
-                    items(graphs, key = { it.name }) { savedGraph ->
-                        ListItem(
-                            headlineContent = { Text(savedGraph.name) },
-                            supportingContent = {
-                                Text(savedGraph.nodeNames(), maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            },
-                            trailingContent = {
-                                IconButton(onClick = { onDelete(savedGraph) }) {
-                                    Icon(
-                                        MaterialSymbols.Rounded.Delete,
-                                        contentDescription = stringResource(SYMR.strings.favourites_tag_graph_delete),
-                                    )
-                                }
-                            },
-                            modifier = Modifier.clickable { onOpen(savedGraph) },
-                        )
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_close)) }
-        },
-    )
-}
-
-@Composable
-private fun SavedTagGraph.nodeNames(): String {
+internal fun SavedTagGraph.nodeNames(): String {
     val names = mutableListOf<String>()
     for (node in nodes) {
-        names += if (node.groupId == null) node.name else stringResource(SYMR.strings.favourites_group_member, node.name)
+        val name = if (node.groupId == null) node.name else stringResource(SYMR.strings.favourites_group_member, node.name)
+        names += if (node.excluded) "−$name" else name
     }
     return names.joinToString()
 }
