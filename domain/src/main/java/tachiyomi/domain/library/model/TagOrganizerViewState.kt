@@ -28,11 +28,11 @@ data class TagOrganizerViewState(
     }
 }
 
-fun Iterable<LibraryManga>.organizerTags(): Map<String, String> = buildMap {
+fun Iterable<LibraryManga>.organizerTags(aliases: Map<String, String> = emptyMap()): Set<String> = buildSet {
     for (entry in this@organizerTags) {
         for (genre in entry.manga.genre.orEmpty()) {
-            val tag = genre.trim()
-            if (tag.isNotEmpty()) putIfAbsent(tag.lowercase(), tag)
+            val tag = TagNames.resolve(genre, aliases)
+            if (tag.isNotEmpty()) add(tag)
         }
     }
 }

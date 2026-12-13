@@ -16,6 +16,7 @@ import tachiyomi.data.manga.FavouritesRepository
 import tachiyomi.data.manga.FavouritesRepository.Label
 import tachiyomi.data.manga.FavouritesRepository.Member
 import tachiyomi.domain.library.model.LibraryGroup
+import tachiyomi.domain.library.model.TagNames
 import tachiyomi.domain.manga.model.Manga
 import kotlin.random.Random
 
@@ -86,13 +87,17 @@ internal data class FavouritesTagGraphEntry(
     val count: Int get() = manga.size
 }
 
-internal class FavouritesData(library: List<Manga>, snapshot: FavouritesRepository.Snapshot) {
+internal class FavouritesData(
+    library: List<Manga>,
+    snapshot: FavouritesRepository.Snapshot,
+    private val aliases: Map<String, String> = emptyMap(),
+) {
     private val savedManga = snapshot.manga.associateBy { it.source_id to it.manga_url }
     private val manga = library.map { title ->
         val entry = savedManga[title.source to title.url]
         FavouritesManga(title, entry?.starred == true, entry?.visits ?: 0)
     }.sortedBy { it.manga.title.lowercase() }
-    private val tags = indexBy { it.genre.orEmpty() }
+    private val tags = indexBy { title -> title.genre.orEmpty().map { TagNames.resolve(it, aliases) } }
     private val authors = indexBy(LibraryGroup::creatorNames)
     private val savedByKind = snapshot.labels.groupBy { it.kind }
     private val savedTags = savedGroups(FavouritesKind.TAGS)
@@ -152,7 +157,7 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
         val titlesByLabel = index(kind)
         val rows = savedByKind[kind.key].orEmpty()
         val (individuals, grouped) = rows.partition { it.groupId == null }
-        val groups = grouped.groupBy { requireNotNull(it.groupId) }.mapValues { (_, groupRows) -> foldMembers(groupRows) }
+        val groups = grouped.groupBy { requireNotNull(it.groupId) }.mapValues { (_, groupRows) -> foldMembers(kind, groupRows) }
         val matchesByGroup = mutableMapOf<String, List<FavouritesManga>?>()
 
         fun matchesForGroup(id: String): List<FavouritesManga>? {
@@ -163,7 +168,7 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
             val matches = matchingTitles(groupRows) { row ->
                 val referencedGroupId = row.referencedGroupId
                 if (referencedGroupId == null) {
-                    titlesByLabel[canonicalLabelName(row.name)].orEmpty()
+                    titlesByLabel[labelKey(kind, row.name)].orEmpty()
                 } else {
                     matchesForGroup(referencedGroupId)
                 }
@@ -190,14 +195,14 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
             )
         }
         return namedGroups + individuals
-            .map { canonicalLabelName(it.name) }
+            .map { labelKey(kind, it.name) }
             .distinct()
             .map { name -> FavouritesLabel(name, listOf(Member(name)), titlesByLabel[name].orEmpty()) }
     }
 
     /** Rows written before names were case-folded can still hold several spellings of one member. */
-    private fun foldMembers(rows: List<Label>): List<Label> = rows
-        .groupBy { canonicalLabelName(it.name) to it.referencedGroupId }
+    private fun foldMembers(kind: FavouritesKind, rows: List<Label>): List<Label> = rows
+        .groupBy { labelKey(kind, it.name) to it.referencedGroupId }
         .map { (key, same) -> (same.firstOrNull { !it.excluded } ?: same.first()).copy(name = key.first) }
 
     private fun matchingTitles(
@@ -226,7 +231,7 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
 
     fun memberCount(kind: FavouritesKind, member: Member): Int {
         val id = member.referencedGroupId
-        return if (id == null) index(kind)[canonicalLabelName(member.name)].orEmpty().size else tagGroup(id)?.manga.orEmpty().size
+        return if (id == null) index(kind)[labelKey(kind, member.name)].orEmpty().size else tagGroup(id)?.manga.orEmpty().size
     }
 
     /** Tags listed by the graph, narrowed to the ones still present together with every selected node. */
@@ -273,7 +278,11 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
 
     private fun nodeManga(node: FavouritesTagNode): List<FavouritesManga> {
         val groupId = node.groupId
-        return if (groupId == null) tags[canonicalLabelName(node.name)].orEmpty() else tagGroup(groupId)?.manga.orEmpty()
+        return if (groupId == null) {
+            tags[TagNames.resolve(node.name, aliases)].orEmpty()
+        } else {
+            tagGroup(groupId)?.manga.orEmpty()
+        }
     }
 
     private fun allTagLabels(): List<FavouritesLabel> =
@@ -285,7 +294,7 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
         val (kind, frequent) = route.list
         if (kind == FavouritesKind.MANGA) return if (frequent) frequentManga else starredManga
         if (route.tagNodes.isNotEmpty()) return tagGraphManga(route.tagNodes)
-        if (route.individual) return index(kind)[canonicalLabelName(route.name.orEmpty())].orEmpty()
+        if (route.individual) return index(kind)[labelKey(kind, route.name.orEmpty())].orEmpty()
         return labels(kind, frequent).firstOrNull {
             if (route.groupId == null) it.groupId == null && it.name == route.name else it.groupId == route.groupId
         }?.manga.orEmpty()
@@ -293,7 +302,15 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
 
     fun addedLabels(kind: FavouritesKind): Set<String> = savedByKind[kind.key].orEmpty()
         .filter { it.referencedGroupId == null }
-        .mapTo(mutableSetOf()) { canonicalLabelName(it.name) }
+        .mapTo(mutableSetOf()) { labelKey(kind, it.name) }
+
+    /** Every tag in the library and every saved one, for picking a tag to merge another one into. */
+    fun tagNames(): List<String> = (tags.keys + addedLabels(FavouritesKind.TAGS))
+        .filter { it.isNotEmpty() }
+        .sorted()
+
+    private fun labelKey(kind: FavouritesKind, name: String): String =
+        if (kind == FavouritesKind.TAGS) TagNames.resolve(name, aliases) else canonicalLabelName(name)
 
     private fun index(kind: FavouritesKind) = if (kind == FavouritesKind.TAGS) tags else authors
 
@@ -310,12 +327,14 @@ internal class FavouritesData(library: List<Manga>, snapshot: FavouritesReposito
 
 @Composable
 internal fun favouritesData(): FavouritesData? {
-    val repository = LocalContext.current.appGraph.favouritesRepository
-    val data = remember(repository) {
+    val graph = LocalContext.current.appGraph
+    val repository = graph.favouritesRepository
+    val aliases = graph.libraryPreferences.tagAliases()
+    val data = remember(repository, aliases) {
         flow {
             // Folds labels saved before names were case-insensitive before anything reads them.
             repository.normalizeLabels()
-            emitAll(combine(repository.library(), repository.observe(), ::FavouritesData))
+            emitAll(combine(repository.library(), repository.observe(), aliases.changes(), ::FavouritesData))
         }.flowOn(Dispatchers.Default)
     }.collectAsStateWithLifecycle(initialValue = null)
     return data.value

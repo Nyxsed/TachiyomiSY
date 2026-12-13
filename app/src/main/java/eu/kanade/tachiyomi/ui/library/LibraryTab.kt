@@ -407,6 +407,7 @@ fun LibraryTab(
                 libraryEntries = libraryEntries,
                 savedRules = dialog.savedRules,
                 savedViewState = dialog.savedViewState,
+                tagAliases = dialog.tagAliases,
                 onDismissRequest = onDismissRequest,
                 onSaveRules = { viewModel.saveTagCategoryRules(dialog.source, it) },
                 onSaveViewState = { viewModel.saveTagOrganizerViewState(dialog.source, it) },

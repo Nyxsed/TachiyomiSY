@@ -58,6 +58,7 @@ import mihon.icons.materialsymbols.rounded.ArrowUpward
 import tachiyomi.domain.category.model.Category
 import tachiyomi.domain.library.model.LibraryManga
 import tachiyomi.domain.library.model.TagCategoryRule
+import tachiyomi.domain.library.model.TagNames
 import tachiyomi.domain.library.model.TagOrganizerViewState
 import tachiyomi.domain.library.model.organizerTags
 import tachiyomi.i18n.MR
@@ -75,6 +76,7 @@ fun OrganizeByTagDialog(
     libraryEntries: List<LibraryManga>,
     savedRules: Map<String, TagCategoryRule>,
     savedViewState: TagOrganizerViewState,
+    tagAliases: Map<String, String>,
     onDismissRequest: () -> Unit,
     onSaveRules: (Map<String, TagCategoryRule>) -> Unit,
     onSaveViewState: (TagOrganizerViewState) -> Unit,
@@ -100,12 +102,20 @@ fun OrganizeByTagDialog(
     val sourceEntries = remember(libraryEntries, source.id) {
         libraryEntries.filter { source.id in it.categories }
     }
-    val categoryTags = remember(sourceEntries) { sourceEntries.organizerTags() }
-    val libraryTags = remember(libraryEntries) { libraryEntries.organizerTags() }
+    val categoryTags = remember(sourceEntries, tagAliases) { sourceEntries.organizerTags(tagAliases) }
+    val libraryTags = remember(libraryEntries, tagAliases) { libraryEntries.organizerTags(tagAliases) }
     var viewState by remember { mutableStateOf(savedViewState) }
+    // Rules saved before tags were folded to one spelling still name the tags they were made for.
+    val resolvedRules = remember(rules, tagAliases) {
+        rules.mapKeys { (tag, _) -> TagNames.resolve(tag, tagAliases) }
+    }
+    fun setRule(key: String, rule: TagCategoryRule?) {
+        val withoutStale = rules.filterKeys { TagNames.resolve(it, tagAliases) != key }
+        rules = if (rule == null) withoutStale else withoutStale + (key to rule)
+    }
     val showAllTags = viewState.showAllTags
-    val categoryListTags = remember(categoryTags, rules.keys) { categoryTags.sortedTags(rules.keys) }
-    val libraryListTags = remember(libraryTags, rules.keys) { libraryTags.sortedTags(rules.keys) }
+    val categoryListTags = remember(categoryTags, resolvedRules) { categoryTags.sortedTags(resolvedRules.keys) }
+    val libraryListTags = remember(libraryTags, resolvedRules) { libraryTags.sortedTags(resolvedRules.keys) }
     val tags = if (showAllTags) libraryListTags else categoryListTags
     val search = query.trim()
     val visibleTags = remember(tags, search) { tags.filter { it.contains(search, ignoreCase = true) } }
@@ -142,11 +152,11 @@ fun OrganizeByTagDialog(
             onDispose { listState.currentTagPosition()?.let(::savePosition) }
         }
     }
-    val moves = remember(sourceEntries, targets, rules) {
+    val moves = remember(sourceEntries, targets, rules, tagAliases) {
         val targetUids = targets.associate { it.id to it.uid }
         sourceEntries.mapNotNull { entry ->
             val matches = entry.manga.genre.orEmpty().mapNotNull { genre ->
-                rules[genre.trim().lowercase()]?.takeIf { targetUids[it.categoryId] == it.categoryUid }
+                rules[TagNames.resolve(genre, tagAliases)]?.takeIf { targetUids[it.categoryId] == it.categoryUid }
             }
             val priorityMatches = matches.filter { it.isPriority }
             val destinations = priorityMatches.ifEmpty { matches }.mapTo(mutableSetOf()) { it.categoryId }
@@ -221,9 +231,8 @@ fun OrganizeByTagDialog(
                     } else if (visibleTags.isEmpty()) {
                         item { Text(stringResource(SYMR.strings.library_organize_by_tag_no_matches)) }
                     }
-                    items(visibleTags, key = { it.lowercase() }) { tag ->
-                        val key = tag.lowercase()
-                        val rule = rules[key]
+                    items(visibleTags, key = { it }) { key ->
+                        val rule = resolvedRules[key]
                         val destination = rule?.let {
                             targets.firstOrNull { category -> category.id == it.categoryId && category.uid == it.categoryUid }
                         }
@@ -239,14 +248,14 @@ fun OrganizeByTagDialog(
                                     .clickable(enabled = !applying, role = Role.Button) { showTagMenu = true },
                                 contentAlignment = Alignment.CenterStart,
                             ) {
-                                Text(tag, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(key, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 TagActionsMenu(
                                     expanded = showTagMenu,
-                                    title = tag,
+                                    title = key,
                                     onDismissRequest = { showTagMenu = false },
-                                    onSearch = { onSearch(tag) },
-                                    onGlobalSearch = { onGlobalSearch(tag) },
-                                    onCopy = { onCopyTag(tag) },
+                                    onSearch = { onSearch(key) },
+                                    onGlobalSearch = { onGlobalSearch(key) },
+                                    onCopy = { onCopyTag(key) },
                                 )
                             }
                             CategoryMenu(
@@ -257,11 +266,10 @@ fun OrganizeByTagDialog(
                                 modifier = Modifier.weight(1f),
                                 canClear = rule != null,
                                 onSelect = { category ->
-                                    rules = if (category == null) {
-                                        rules - key
-                                    } else {
-                                        rules + (key to TagCategoryRule(category.id, category.uid, rule?.isPriority == true))
-                                    }
+                                    setRule(
+                                        key,
+                                        category?.let { TagCategoryRule(it.id, it.uid, rule?.isPriority == true) },
+                                    )
                                     failed = false
                                 },
                             )
@@ -269,7 +277,7 @@ fun OrganizeByTagDialog(
                                 FilledTonalIconToggleButton(
                                     checked = rule.isPriority,
                                     onCheckedChange = { priority ->
-                                        rules = rules + (key to rule.copy(isPriority = priority))
+                                        setRule(key, rule.copy(isPriority = priority))
                                         failed = false
                                     },
                                     enabled = !applying,
@@ -328,8 +336,8 @@ fun OrganizeByTagDialog(
     }
 }
 
-private fun Map<String, String>.sortedTags(ruleTags: Set<String>): List<String> {
-    return (values + ruleTags.filterNot(::containsKey))
+private fun Set<String>.sortedTags(ruleTags: Set<String>): List<String> {
+    return (this + ruleTags)
         .sortedWith(compareBy<String> { it.lowercase() !in ruleTags }.then(String.CASE_INSENSITIVE_ORDER))
 }
 

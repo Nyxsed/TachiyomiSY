@@ -206,6 +206,37 @@ class FavouritesDataTest {
     }
 
     @Test
+    fun `aliases merge tag spellings in lists, groups and the tag graph`() {
+        val library = listOf(
+            listOf("Sci-Fi"),
+            listOf("Sci Fi", "Drama"),
+            listOf("Science Fiction"),
+        ).mapIndexed { index, tags ->
+            Manga.create().copy(id = index + 1L, ogTitle = "Title ${index + 1}", ogGenre = tags)
+        }
+        val data = FavouritesData(
+            library = library,
+            snapshot = FavouritesRepository.Snapshot(
+                emptyList(),
+                listOf(
+                    Label("tag", "Sci Fi"),
+                    Label("tag", "Drama"),
+                ),
+            ),
+            aliases = mapOf("sci fi" to "science fiction"),
+        )
+
+        data.labels(FavouritesKind.TAGS, frequent = false).map { it.name to it.manga.size } shouldBe
+            listOf("drama" to 1, "science fiction" to 3)
+        data.tagNames() shouldBe listOf("drama", "science fiction")
+        data.titles(
+            FavouritesTitlesRoute(FavouritesListRoute(FavouritesKind.TAGS, false), "science fiction", individual = true),
+        ).map { it.manga.id } shouldBe listOf(1L, 2L, 3L)
+        data.tagGraphEntries(true, listOf(FavouritesTagNode("Sci Fi")), FavouritesSort.NAME, false, 0)
+            .map { it.label.name to it.count } shouldBe listOf("drama" to 1, "science fiction" to 3)
+    }
+
+    @Test
     fun `groups stay on top and are sorted by name, manga count or randomly`() {
         val library = listOf(
             listOf("Action"),

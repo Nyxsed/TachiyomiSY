@@ -49,6 +49,14 @@ class LibraryPreferences private constructor(
         { Json.encodeToString(it) },
         { Json.decodeFromString(it) },
     )
+
+    /** Canonical tags that stand for another tag, see [TagNames][tachiyomi.domain.library.model.TagNames]. */
+    fun tagAliases(): Preference<Map<String, String>> = preferenceStore.getObjectFromString(
+        "library_tag_aliases",
+        emptyMap(),
+        { Json.encodeToString(it) },
+        { Json.decodeFromString(it) },
+    )
     // SY <--
 
     val displayMode: Preference<LibraryDisplayMode> = preferenceStore.getObjectFromString(

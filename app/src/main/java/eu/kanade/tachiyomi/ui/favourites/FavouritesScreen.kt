@@ -68,12 +68,16 @@ import mihon.icons.materialsymbols.automirroredrounded.Label
 import mihon.icons.materialsymbols.automirroredrounded.Sort
 import mihon.icons.materialsymbols.rounded.Add
 import mihon.icons.materialsymbols.rounded.Book
+import mihon.icons.materialsymbols.rounded.Delete
 import mihon.icons.materialsymbols.rounded.DeleteSweep
 import mihon.icons.materialsymbols.rounded.Edit
 import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.sy.custommaterialsymbols.SYCustomMaterialSymbols
 import mihon.icons.sy.custommaterialsymbols.rounded.AccountTree
+import mihon.icons.sy.materialsymbols.SYMaterialSymbols
+import mihon.icons.sy.materialsymbols.automirroredrounded.CallMerge
 import tachiyomi.data.manga.FavouritesRepository.Member
+import tachiyomi.domain.library.model.TagNames
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.i18n.MR
@@ -236,6 +240,7 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
     val graph = context.appGraph
     val repository = graph.favouritesRepository
     val preferences = graph.favouritesPreferences
+    val libraryPreferences = graph.libraryPreferences
     val navigator = LocalNavigator.current
     val haptic = LocalHapticFeedback.current
     val canEditLabels = !route.frequent
@@ -243,6 +248,7 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
     val mergeTitle = stringResource(
         if (isTagList) SYMR.strings.favourites_merge_tags else SYMR.strings.favourites_merge_authors,
     )
+    val tagAliases by remember(libraryPreferences) { libraryPreferences.tagAliases() }.collectAsState()
     val sort by remember(preferences, route.kind) { preferences.sort(route.kind) }.collectAsState()
     val descending by remember(preferences, route.kind, sort) {
         preferences.sortDescending(route.kind, sort)
@@ -257,6 +263,8 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
     var editingGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     var newGroupMembers by rememberSaveable { mutableStateOf<ArrayList<Member>?>(null) }
     var merging by remember { mutableStateOf<MergingGroups?>(null) }
+    var aliasSource by rememberSaveable { mutableStateOf<String?>(null) }
+    var showAliases by rememberSaveable { mutableStateOf(false) }
     val labels = remember(data, route, sort, descending, randomSeed) {
         data?.labels(route.kind, route.frequent, sort, descending, randomSeed).orEmpty()
     }
@@ -342,6 +350,17 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
                                 Text(stringResource(SYMR.strings.favourites_split_tags))
                             }
                         }
+                        val plainTag = selection.singleOrNull()?.takeIf { isTagList && it.groupId == null }
+                        if (plainTag != null) {
+                            TextButton(
+                                onClick = {
+                                    aliasSource = plainTag.name
+                                    selected = emptySet()
+                                },
+                            ) {
+                                Text(stringResource(SYMR.strings.favourites_alias_merge_into))
+                            }
+                        }
                         TextButton(
                             onClick = {
                                 val names = selection.filter { it.groupId == null }.map { it.name }
@@ -362,6 +381,9 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
         } else {
             FastScrollLazyColumn(Modifier.padding(padding)) {
                 if (route.frequent) item { AllTimeLabel() }
+                if (isTagList && tagAliases.isNotEmpty()) {
+                    item { AliasesRow(tagAliases.size, onClick = { showAliases = true }) }
+                }
                 if (visibleLabels.isEmpty()) {
                     item {
                         if (labels.isEmpty()) EmptyFavourites() else NoMatches()
@@ -515,6 +537,36 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
                 showResetVisits = false
             },
             onDismiss = { showResetVisits = false },
+        )
+    }
+
+    val aliasTag = aliasSource
+    if (data != null && aliasTag != null) {
+        TagAliasPicker(
+            source = aliasTag,
+            names = data.tagNames(),
+            onPick = { target ->
+                graph.appScope.launch(Dispatchers.IO) {
+                    val aliases = libraryPreferences.tagAliases().get()
+                    libraryPreferences.tagAliases().set(
+                        aliases + (TagNames.canonical(aliasTag) to TagNames.canonical(target)),
+                    )
+                }
+                aliasSource = null
+            },
+            onDismiss = { aliasSource = null },
+        )
+    }
+
+    if (showAliases) {
+        TagAliasesDialog(
+            aliases = tagAliases,
+            onRemove = { from ->
+                graph.appScope.launch(Dispatchers.IO) {
+                    libraryPreferences.tagAliases().set(libraryPreferences.tagAliases().get() - from)
+                }
+            },
+            onDismiss = { showAliases = false },
         )
     }
 
@@ -844,6 +896,94 @@ private fun AllTimeLabel() {
         stringResource(SYMR.strings.favourites_all_time),
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         style = MaterialTheme.typography.labelLarge,
+    )
+}
+
+@Composable
+private fun AliasesRow(count: Int, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = {
+            Text(pluralStringResource(SYMR.plurals.favourites_aliases_count, count, count))
+        },
+        leadingContent = {
+            Icon(SYMaterialSymbols.AutoMirroredRounded.CallMerge, contentDescription = null)
+        },
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
+    )
+}
+
+@Composable
+private fun TagAliasPicker(
+    source: String,
+    names: List<String>,
+    onPick: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    val visible = remember(names, source, query) {
+        names.filter { it != source && it.contains(query.trim(), ignoreCase = true) }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(SYMR.strings.favourites_alias_pick, source)) },
+        text = {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = { query = it },
+                    label = { Text(stringResource(SYMR.strings.favourites_search_library)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (visible.isEmpty()) {
+                    NoMatches()
+                } else {
+                    FastScrollLazyColumn(Modifier.heightIn(max = 420.dp)) {
+                        items(visible, key = { it }) { name ->
+                            ListItem(
+                                headlineContent = { Text(name) },
+                                modifier = Modifier.clickable(role = Role.Button) { onPick(name) },
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_close)) }
+        },
+    )
+}
+
+@Composable
+private fun TagAliasesDialog(
+    aliases: Map<String, String>,
+    onRemove: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(SYMR.strings.favourites_aliases)) },
+        text = {
+            FastScrollLazyColumn(Modifier.heightIn(max = 420.dp)) {
+                items(aliases.entries.toList(), key = { it.key }) { (from, to) ->
+                    ListItem(
+                        headlineContent = { Text(stringResource(SYMR.strings.favourites_alias_pair, from, to)) },
+                        trailingContent = {
+                            IconButton(onClick = { onRemove(from) }) {
+                                Icon(
+                                    MaterialSymbols.Rounded.Delete,
+                                    contentDescription = stringResource(MR.strings.action_remove),
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_close)) }
+        },
     )
 }
 

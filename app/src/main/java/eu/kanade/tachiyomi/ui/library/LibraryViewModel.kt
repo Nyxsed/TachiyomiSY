@@ -1242,6 +1242,7 @@ class LibraryViewModel(
             val source: Category,
             val savedRules: Map<String, TagCategoryRule>,
             val savedViewState: TagOrganizerViewState,
+            val tagAliases: Map<String, String>,
         ) : Dialog
         data object SyncFavoritesWarning : Dialog
         data object SyncFavoritesConfirm : Dialog
@@ -1397,9 +1398,10 @@ class LibraryViewModel(
         val entries = currentState.libraryData.unfilteredFavorites.map { it.libraryManga }
         val preference = libraryPreferences.tagOrganizerViewState(source)
         val saved = preference.get()
+        val aliases = libraryPreferences.tagAliases().get()
         val viewState = saved.copy(
-            category = saved.category.withCurrentTags(entries.filter { source.id in it.categories }.organizerTags().keys),
-            library = saved.library.withCurrentTags(entries.organizerTags().keys),
+            category = saved.category.withCurrentTags(entries.filter { source.id in it.categories }.organizerTags(aliases)),
+            library = saved.library.withCurrentTags(entries.organizerTags(aliases)),
         )
         if (viewState != saved) preference.set(viewState)
         dialog.update {
@@ -1407,6 +1409,7 @@ class LibraryViewModel(
                 source,
                 libraryPreferences.tagCategoryRules(source).get(),
                 viewState,
+                libraryPreferences.tagAliases().get(),
             )
         }
     }

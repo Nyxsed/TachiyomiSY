@@ -789,6 +789,10 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="favourites_tag_graph_name">Graph name</string>
     <string name="favourites_tag_graph_no_saved">No saved graphs</string>
     <string name="favourites_tag_graph_delete">Delete graph</string>
+    <string name="favourites_alias_merge_into">Merge into…</string>
+    <string name="favourites_alias_pick">Merge “%1$s” into</string>
+    <string name="favourites_aliases">Merged tags</string>
+    <string name="favourites_alias_pair">%1$s → %2$s</string>
     <string name="favourites_update_collection">Update collection</string>
     <string name="favourites_updating_collection">Updating collection</string>
     <string name="favourites_edit_group">Edit group</string>
