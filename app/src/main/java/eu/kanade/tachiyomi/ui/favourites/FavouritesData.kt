@@ -16,6 +16,8 @@ import tachiyomi.data.manga.FavouritesRepository
 import tachiyomi.data.manga.FavouritesRepository.Label
 import tachiyomi.data.manga.FavouritesRepository.Member
 import tachiyomi.domain.library.model.LibraryGroup
+import tachiyomi.domain.library.model.SavedTagGraph
+import tachiyomi.domain.library.model.TagGraphNode
 import tachiyomi.domain.library.model.TagNames
 import tachiyomi.domain.manga.model.Manga
 import kotlin.random.Random
@@ -32,22 +34,14 @@ data class FavouritesTitlesRoute(
     val name: String? = null,
     val groupId: String? = null,
     val individual: Boolean = false,
-    val tagNodes: List<FavouritesTagNode> = emptyList(),
+    val tagNodes: List<TagGraphNode> = emptyList(),
 ) : NavKey
-
-/** A node of the tag graph: one tag, or a favourites group standing for any of its tags. */
-@Serializable
-data class FavouritesTagNode(
-    val name: String,
-    val groupId: String? = null,
-    val excluded: Boolean = false,
-)
 
 @Serializable
 data object TagGraphsRoute : NavKey
 
 @Serializable
-data class TagGraphRoute(val name: String? = null) : NavKey
+data class TagGraphRoute(val id: String? = null) : NavKey
 
 @Serializable
 enum class FavouritesKind(val key: String) {
@@ -112,6 +106,7 @@ internal class FavouritesData(
 
     val starredManga = manga.filter { it.starred }
     val frequentManga = manga.filter { it.visits > 0 }.sortedByDescending { it.visits }
+    val graphs: List<SavedTagGraph> = snapshot.graphs
 
     fun labels(
         kind: FavouritesKind,
@@ -244,7 +239,7 @@ internal class FavouritesData(
     /** Tags listed by the graph, narrowed to the ones still present together with every selected node. */
     fun tagGraphEntries(
         favouritesOnly: Boolean,
-        nodes: List<FavouritesTagNode>,
+        nodes: List<TagGraphNode>,
         sort: FavouritesSort,
         descending: Boolean,
         randomSeed: Int,
@@ -272,7 +267,7 @@ internal class FavouritesData(
             entries.filter { it.label.groupId == null }.ordered()
     }
 
-    fun tagGraphManga(nodes: List<FavouritesTagNode>): List<FavouritesManga> {
+    fun tagGraphManga(nodes: List<TagGraphNode>): List<FavouritesManga> {
         if (nodes.isEmpty()) return manga
         var matches = manga
         for (node in nodes) {
@@ -286,7 +281,7 @@ internal class FavouritesData(
         return if (excludedIds.isEmpty()) matches else matches.filterNot { it.manga.id in excludedIds }
     }
 
-    private fun nodeManga(node: FavouritesTagNode): List<FavouritesManga> {
+    private fun nodeManga(node: TagGraphNode): List<FavouritesManga> {
         val groupId = node.groupId
         return if (groupId == null) {
             tags[TagNames.resolve(node.name, aliases)].orEmpty()

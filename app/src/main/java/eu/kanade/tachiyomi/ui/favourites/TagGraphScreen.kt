@@ -58,6 +58,8 @@ import mihon.icons.materialsymbols.rounded.Check
 import mihon.icons.materialsymbols.rounded.Close
 import mihon.icons.materialsymbols.rounded.Delete
 import mihon.icons.materialsymbols.rounded.Group
+import tachiyomi.domain.library.model.SavedTagGraph
+import tachiyomi.domain.library.model.TagGraphNode
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.FastScrollLazyColumn
@@ -76,12 +78,9 @@ fun TagGraphScreen(route: TagGraphRoute) {
     val context = LocalContext.current
     val graph = context.appGraph
     val preferences = graph.favouritesPreferences
+    val repository = graph.favouritesRepository
     val navigator = LocalNavigator.current
-    val savedGraph = remember(route.name) {
-        route.name?.let { name ->
-            decodeSavedTagGraphs(preferences.savedTagGraphs().get()).firstOrNull { it.name == name }
-        }
-    }
+    val savedGraph = remember(data, route.id) { data?.graphs?.firstOrNull { it.id == route.id } }
 
     val favouritesOnly by remember(preferences) { preferences.tagGraphFavouritesOnly() }.collectAsState()
     val sort by remember(preferences) { preferences.sort(FavouritesKind.TAGS) }.collectAsState()
@@ -95,24 +94,24 @@ fun TagGraphScreen(route: TagGraphRoute) {
     var showSaveGraph by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var excludeMode by rememberSaveable { mutableStateOf(false) }
-    var selected by rememberSaveable(route.name, stateSaver = tagNodesSaver) {
-        mutableStateOf(savedGraph?.nodes.orEmpty())
+    var selected by rememberSaveable(route.id, stateSaver = tagNodesSaver) {
+        mutableStateOf(emptyList<TagGraphNode>())
     }
-    LaunchedEffect(savedGraph) {
-        if (savedGraph != null) {
-            graph.appScope.launch(Dispatchers.IO) { preferences.tagGraphFavouritesOnly().set(savedGraph.favouritesOnly) }
-        }
+    var loadedGraphId by rememberSaveable(route.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(savedGraph?.id) {
+        val saved = savedGraph ?: return@LaunchedEffect
+        if (loadedGraphId == saved.id) return@LaunchedEffect
+        selected = saved.nodes
+        loadedGraphId = saved.id
+        graph.appScope.launch(Dispatchers.IO) { preferences.tagGraphFavouritesOnly().set(saved.favouritesOnly) }
     }
     fun save(name: String) {
-        val graphName = name.trim()
-        val updated = SavedTagGraph(graphName, favouritesOnly, selected.toList())
-        val others = decodeSavedTagGraphs(preferences.savedTagGraphs().get()).filterNot {
-            it.name.equals(route.name.orEmpty(), ignoreCase = true) || it.name.equals(graphName, ignoreCase = true)
-        }
+        val isNew = route.id == null
         graph.appScope.launch(Dispatchers.IO) {
-            preferences.savedTagGraphs().set(encodeSavedTagGraphs(listOf(updated) + others))
+            repository.saveGraph(route.id, name.trim(), favouritesOnly, selected.toList())
         }
         showSaveGraph = false
+        if (isNew) navigator.pop()
     }
 
     val entries = remember(data, favouritesOnly, selected, sort, descending, randomSeed) {
@@ -385,7 +384,7 @@ fun TagGraphScreen(route: TagGraphRoute) {
                                         selected = if (existing != null) {
                                             selected - existing
                                         } else {
-                                            selected + FavouritesTagNode(label.name, label.groupId, excludeMode)
+                                            selected + TagGraphNode(label.name, label.groupId, excludeMode)
                                         }
                                     },
                             )
@@ -475,7 +474,7 @@ internal fun SavedTagGraph.nodeNames(): String {
     return names.joinToString()
 }
 
-private val tagNodesSaver = listSaver<List<FavouritesTagNode>, String>(
+private val tagNodesSaver = listSaver<List<TagGraphNode>, String>(
     save = { nodes ->
         nodes.map { node -> "${node.groupId.orEmpty()}\u0000${node.excluded}\u0000${node.name}" }
     },
@@ -483,7 +482,7 @@ private val tagNodesSaver = listSaver<List<FavouritesTagNode>, String>(
         saved.map { encoded ->
             val groupId = encoded.substringBefore('\u0000')
             val rest = encoded.substringAfter('\u0000')
-            FavouritesTagNode(
+            TagGraphNode(
                 name = rest.substringAfter('\u0000'),
                 groupId = groupId.ifEmpty { null },
                 excluded = rest.substringBefore('\u0000').toBoolean(),
@@ -493,5 +492,5 @@ private val tagNodesSaver = listSaver<List<FavouritesTagNode>, String>(
 )
 
 @Composable
-private fun FavouritesTagNode.displayName(): String =
+private fun TagGraphNode.displayName(): String =
     if (groupId == null) name else stringResource(SYMR.strings.favourites_group_member, name)

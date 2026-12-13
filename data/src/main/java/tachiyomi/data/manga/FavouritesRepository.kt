@@ -8,8 +8,12 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.combine
 import tachiyomi.data.Database
 import tachiyomi.data.Favourites_manga
+import tachiyomi.data.Favourites_tag_graph
+import tachiyomi.data.Favourites_tag_graph_node
 import tachiyomi.data.subscribeToList
 import tachiyomi.data.subscribeToOneOrNull
+import tachiyomi.domain.library.model.SavedTagGraph
+import tachiyomi.domain.library.model.TagGraphNode
 import tachiyomi.domain.manga.model.Manga
 import java.io.Serializable
 import java.util.UUID
@@ -28,7 +32,14 @@ class FavouritesRepository(private val database: Database) {
     fun observe() = combine(
         queries.allManga().subscribeToList(Dispatchers.IO),
         observeLabels(),
+        observeGraphs(),
         ::Snapshot,
+    )
+
+    fun observeGraphs() = combine(
+        queries.graphs().subscribeToList(Dispatchers.IO),
+        queries.graphNodes().subscribeToList(Dispatchers.IO),
+        ::toGraphs,
     )
 
     private fun labels() = queries.labels { kind, name, groupId, groupName, requireAll, excluded, referencedGroupId ->
@@ -121,8 +132,26 @@ class FavouritesRepository(private val database: Database) {
         queries.deleteGroups(kind, listOf(groupId))
     }
 
+    suspend fun saveGraph(id: String?, name: String, favouritesOnly: Boolean, nodes: List<TagGraphNode>) = database.transaction {
+        val graphId = id ?: UUID.randomUUID().toString()
+        queries.insertGraph(graphId, name.trim(), favouritesOnly)
+        queries.deleteGraphNodes(graphId)
+        nodes.forEachIndexed { index, node ->
+            queries.insertNode(graphId, index.toLong(), node.name, node.groupId.orEmpty(), node.excluded)
+        }
+    }
+
+    suspend fun deleteGraph(id: String) = database.transaction {
+        queries.deleteGraphNodes(id)
+        queries.deleteGraph(id)
+    }
+
     suspend fun snapshot() = database.transactionWithResult {
-        Snapshot(queries.allManga().awaitAsList(), labels().awaitAsList())
+        Snapshot(
+            manga = queries.allManga().awaitAsList(),
+            labels = labels().awaitAsList(),
+            graphs = toGraphs(queries.graphs().awaitAsList(), queries.graphNodes().awaitAsList()),
+        )
     }
 
     suspend fun restore(snapshot: Snapshot) {
@@ -149,6 +178,13 @@ class FavouritesRepository(private val database: Database) {
                     }
                 }
             }
+            snapshot.graphs.forEach { graph ->
+                queries.insertGraph(graph.id, graph.name, graph.favouritesOnly)
+                queries.deleteGraphNodes(graph.id)
+                graph.nodes.forEachIndexed { index, node ->
+                    queries.insertNode(graph.id, index.toLong(), node.name, node.groupId.orEmpty(), node.excluded)
+                }
+            }
         }
         // Backups written before names were case-folded can hold duplicate spellings.
         normalizeLabels()
@@ -157,6 +193,7 @@ class FavouritesRepository(private val database: Database) {
     data class Snapshot(
         val manga: List<Favourites_manga>,
         val labels: List<Label>,
+        val graphs: List<SavedTagGraph> = emptyList(),
     )
 
     data class Label(
@@ -176,6 +213,23 @@ class FavouritesRepository(private val database: Database) {
 }
 
 private fun canonicalName(name: String) = name.trim().lowercase()
+
+private fun toGraphs(
+    graphs: List<Favourites_tag_graph>,
+    nodes: List<Favourites_tag_graph_node>,
+): List<SavedTagGraph> {
+    val nodesByGraph = nodes.groupBy { it.graph_id }
+    return graphs.map { graph ->
+        SavedTagGraph(
+            id = graph.id,
+            name = graph.name,
+            favouritesOnly = graph.favourites_only,
+            nodes = nodesByGraph[graph.id].orEmpty().map {
+                TagGraphNode(it.name, it.group_id.ifEmpty { null }, it.excluded)
+            },
+        )
+    }
+}
 
 private val labelOrder = compareBy<FavouritesRepository.Label>(
     { it.kind },

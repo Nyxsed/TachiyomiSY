@@ -6,6 +6,7 @@ import tachiyomi.data.Favourites_manga
 import tachiyomi.data.manga.FavouritesRepository
 import tachiyomi.data.manga.FavouritesRepository.Label
 import tachiyomi.data.manga.FavouritesRepository.Member
+import tachiyomi.domain.library.model.TagGraphNode
 import tachiyomi.domain.manga.model.Manga
 
 /**
@@ -187,9 +188,9 @@ class FavouritesDataTest {
                 ),
             ),
         )
-        val action = FavouritesTagNode("action")
-        val funny = FavouritesTagNode("Funny", "funny")
-        val entries: (Boolean, List<FavouritesTagNode>) -> Map<String, Int> = { favouritesOnly, nodes ->
+        val action = TagGraphNode("action")
+        val funny = TagGraphNode("Funny", "funny")
+        val entries: (Boolean, List<TagGraphNode>) -> Map<String, Int> = { favouritesOnly, nodes ->
             data.tagGraphEntries(favouritesOnly, nodes, FavouritesSort.NAME, descending = false, randomSeed = 0)
                 .associate { it.label.name to it.count }
         }
@@ -232,7 +233,7 @@ class FavouritesDataTest {
         data.titles(
             FavouritesTitlesRoute(FavouritesListRoute(FavouritesKind.TAGS, false), "science fiction", individual = true),
         ).map { it.manga.id } shouldBe listOf(1L, 2L, 3L)
-        data.tagGraphEntries(true, listOf(FavouritesTagNode("Sci Fi")), FavouritesSort.NAME, false, 0)
+        data.tagGraphEntries(true, listOf(TagGraphNode("Sci Fi")), FavouritesSort.NAME, false, 0)
             .map { it.label.name to it.count } shouldBe listOf("drama" to 1, "science fiction" to 3)
     }
 
@@ -252,9 +253,9 @@ class FavouritesDataTest {
             library = library,
             snapshot = FavouritesRepository.Snapshot(emptyList(), emptyList()),
         )
-        val action = FavouritesTagNode("action")
-        val drama = FavouritesTagNode("drama", excluded = true)
-        val comedy = FavouritesTagNode("comedy", excluded = true)
+        val action = TagGraphNode("action")
+        val drama = TagGraphNode("drama", excluded = true)
+        val comedy = TagGraphNode("comedy", excluded = true)
 
         data.tagGraphManga(listOf(action)).map { it.manga.id } shouldBe listOf(1L, 2L, 3L, 6L)
         data.tagGraphManga(listOf(action, drama)).map { it.manga.id } shouldBe listOf(1L, 2L)

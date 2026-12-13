@@ -203,10 +203,6 @@ private fun TagGraphPreview(
     onOpenGraph: (String) -> Unit,
     onNewGraph: () -> Unit,
 ) {
-    val context = LocalContext.current
-    val preferences = context.appGraph.favouritesPreferences
-    val savedGraphsRaw by remember(preferences) { preferences.savedTagGraphs() }.collectAsState()
-    val savedGraphs = remember(savedGraphsRaw) { decodeSavedTagGraphs(savedGraphsRaw) }
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -220,7 +216,7 @@ private fun TagGraphPreview(
         }
         Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
             Column {
-                for (graph in savedGraphs.take(graphPreviewCount)) {
+                for (graph in data.graphs.take(graphPreviewCount)) {
                     val count = remember(data, graph) { data.tagGraphManga(graph.nodes).size }
                     ListItem(
                         headlineContent = { Text(graph.name) },
@@ -230,7 +226,7 @@ private fun TagGraphPreview(
                         trailingContent = {
                             Icon(MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null)
                         },
-                        modifier = Modifier.clickable(role = Role.Button) { onOpenGraph(graph.name) },
+                        modifier = Modifier.clickable(role = Role.Button) { onOpenGraph(graph.id) },
                     )
                 }
                 ListItem(

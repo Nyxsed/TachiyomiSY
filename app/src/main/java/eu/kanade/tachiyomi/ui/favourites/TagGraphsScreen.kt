@@ -1,7 +1,6 @@
 package eu.kanade.tachiyomi.ui.favourites
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -31,11 +30,12 @@ import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.rounded.Add
 import mihon.icons.materialsymbols.rounded.Delete
+import tachiyomi.domain.library.model.SavedTagGraph
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
-import tachiyomi.presentation.core.util.collectAsState
+import tachiyomi.presentation.core.screens.LoadingScreen
 
 /**
  * SY-specific file
@@ -46,9 +46,7 @@ fun TagGraphsScreen() {
     val context = LocalContext.current
     val navigator = LocalNavigator.current
     val graph = context.appGraph
-    val preferences = graph.favouritesPreferences
-    val savedGraphsRaw by remember(preferences) { preferences.savedTagGraphs() }.collectAsState()
-    val savedGraphs = remember(savedGraphsRaw) { decodeSavedTagGraphs(savedGraphsRaw) }
+    val repository = graph.favouritesRepository
     var deleting by remember { mutableStateOf<SavedTagGraph?>(null) }
 
     Scaffold(
@@ -59,49 +57,46 @@ fun TagGraphsScreen() {
             )
         },
     ) { padding ->
-        LazyColumn(Modifier.padding(padding)) {
-            item {
-                ListItem(
-                    headlineContent = { Text(stringResource(SYMR.strings.favourites_tag_graph_new)) },
-                    leadingContent = { Icon(MaterialSymbols.Rounded.Add, contentDescription = null) },
-                    modifier = Modifier.clickable(role = Role.Button) { navigator.push(TagGraphRoute()) },
-                )
-            }
-            if (savedGraphs.isEmpty()) {
+        if (data == null) {
+            LoadingScreen(Modifier.padding(padding))
+        } else {
+            val graphs = data.graphs
+            LazyColumn(Modifier.padding(padding)) {
                 item {
-                    Text(
-                        stringResource(SYMR.strings.favourites_tag_graph_no_saved),
-                        modifier = Modifier.padding(16.dp),
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    ListItem(
+                        headlineContent = { Text(stringResource(SYMR.strings.favourites_tag_graph_new)) },
+                        leadingContent = { Icon(MaterialSymbols.Rounded.Add, contentDescription = null) },
+                        modifier = Modifier.clickable(role = Role.Button) { navigator.push(TagGraphRoute()) },
                     )
                 }
-            }
-            items(savedGraphs, key = { it.name }) { saved ->
-                val count = remember(data, saved) { data?.tagGraphManga(saved.nodes)?.size }
-                ListItem(
-                    headlineContent = { Text(saved.name) },
-                    overlineContent = { Text(saved.nodeNames(), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                    supportingContent = count?.let {
-                        {
-                            Text(
-                                pluralStringResource(
-                                    SYMR.plurals.favourites_tag_graph_manga,
-                                    it,
-                                    it,
-                                ),
-                            )
-                        }
-                    },
-                    trailingContent = {
-                        IconButton(onClick = { deleting = saved }) {
-                            Icon(
-                                MaterialSymbols.Rounded.Delete,
-                                contentDescription = stringResource(SYMR.strings.favourites_tag_graph_delete),
-                            )
-                        }
-                    },
-                    modifier = Modifier.clickable(role = Role.Button) { navigator.push(TagGraphRoute(saved.name)) },
-                )
+                if (graphs.isEmpty()) {
+                    item {
+                        Text(
+                            stringResource(SYMR.strings.favourites_tag_graph_no_saved),
+                            modifier = Modifier.padding(16.dp),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                items(graphs, key = { it.id }) { graph ->
+                    val count = remember(data, graph) { data.tagGraphManga(graph.nodes).size }
+                    ListItem(
+                        headlineContent = { Text(graph.name) },
+                        overlineContent = { Text(graph.nodeNames(), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        supportingContent = {
+                            Text(pluralStringResource(SYMR.plurals.favourites_tag_graph_manga, count, count))
+                        },
+                        trailingContent = {
+                            IconButton(onClick = { deleting = graph }) {
+                                Icon(
+                                    MaterialSymbols.Rounded.Delete,
+                                    contentDescription = stringResource(SYMR.strings.favourites_tag_graph_delete),
+                                )
+                            }
+                        },
+                        modifier = Modifier.clickable(role = Role.Button) { navigator.push(TagGraphRoute(graph.id)) },
+                    )
+                }
             }
         }
     }
@@ -115,10 +110,7 @@ fun TagGraphsScreen() {
             confirmButton = {
                 TextButton(
                     onClick = {
-                        val updated = savedGraphs - pending
-                        graph.appScope.launch(Dispatchers.IO) {
-                            preferences.savedTagGraphs().set(encodeSavedTagGraphs(updated))
-                        }
+                        graph.appScope.launch(Dispatchers.IO) { repository.deleteGraph(pending.id) }
                         deleting = null
                     },
                 ) {

@@ -21,6 +21,21 @@ CREATE TABLE favourites_label (
     PRIMARY KEY (kind, name, group_id, referenced_group_id)
 );
 
+CREATE TABLE favourites_tag_graph (
+    id TEXT NOT NULL PRIMARY KEY,
+    name TEXT NOT NULL,
+    favourites_only INTEGER AS Boolean NOT NULL DEFAULT 1
+);
+
+CREATE TABLE favourites_tag_graph_node (
+    graph_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    group_id TEXT NOT NULL DEFAULT '',
+    excluded INTEGER AS Boolean NOT NULL DEFAULT 0,
+    PRIMARY KEY (graph_id, position)
+);
+
 allManga:
 SELECT * FROM favourites_manga WHERE starred = 1 OR visits > 0;
 
@@ -96,3 +111,24 @@ INSERT INTO favourites_label (kind, name)
 SELECT kind, name FROM favourites_label
 WHERE kind = :kind AND group_id = :groupId AND group_id != '' AND excluded = 0 AND referenced_group_id = ''
 ON CONFLICT(kind, name, group_id, referenced_group_id) DO NOTHING;
+
+graphs:
+SELECT * FROM favourites_tag_graph ORDER BY name COLLATE NOCASE;
+
+graphNodes:
+SELECT * FROM favourites_tag_graph_node ORDER BY graph_id, position;
+
+insertGraph:
+INSERT INTO favourites_tag_graph (id, name, favourites_only)
+VALUES (:id, :name, :favouritesOnly)
+ON CONFLICT(id) DO UPDATE SET name = excluded.name, favourites_only = excluded.favourites_only;
+
+deleteGraph:
+DELETE FROM favourites_tag_graph WHERE id = :id;
+
+deleteGraphNodes:
+DELETE FROM favourites_tag_graph_node WHERE graph_id = :graphId;
+
+insertNode:
+INSERT INTO favourites_tag_graph_node (graph_id, position, name, group_id, excluded)
+VALUES (:graphId, :position, :name, :groupId, :excluded);

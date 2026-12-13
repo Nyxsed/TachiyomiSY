@@ -59,6 +59,18 @@ class BackupStreamTest {
                 BackupFavourites.Label("author", "A. Yamada", "author-group", "Yamada"),
                 BackupFavourites.Label("author", "Tanaka"),
             ),
+            tagGraphs = listOf(
+                BackupFavourites.TagGraph(
+                    id = "graph",
+                    name = "Long list",
+                    favouritesOnly = false,
+                    nodes = listOf(
+                        BackupFavourites.TagGraph.Node("action"),
+                        BackupFavourites.TagGraph.Node("funny", groupId = "tag-group"),
+                        BackupFavourites.TagGraph.Node("comedy", excluded = true),
+                    ),
+                ),
+            ),
         )
         val (_, metadata) = read(write(backup().copy(backupFavourites = favourites)))
 
