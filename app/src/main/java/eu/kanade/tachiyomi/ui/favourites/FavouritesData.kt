@@ -128,6 +128,9 @@ internal data class TagMergeSuggestion(val first: String, val second: String, va
 internal fun tagPairKey(first: String, second: String): String =
     if (first <= second) "$first\u0000$second" else "$second\u0000$first"
 
+private fun pairKey(first: Int, second: Int, size: Int): Long =
+    minOf(first, second).toLong() * size + maxOf(first, second)
+
 internal class FavouritesData(
     library: List<Manga>,
     snapshot: FavouritesRepository.Snapshot,
@@ -138,7 +141,19 @@ internal class FavouritesData(
         val entry = savedManga[title.source to title.url]
         FavouritesManga(title, entry?.starred == true, entry?.visits ?: 0)
     }.sortedBy { it.manga.title.lowercase() }
-    private val tags = indexBy { title -> title.genre.orEmpty().map { TagNames.resolve(it, aliases) } }
+    private val tagNamesByManga: List<List<String>> = manga.map { title ->
+        title.manga.genre.orEmpty()
+            .map { TagNames.resolve(it, aliases) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+    }
+    private val tags: Map<String, List<FavouritesManga>> = buildMap<String, MutableList<FavouritesManga>> {
+        for ((index, title) in manga.withIndex()) {
+            for (name in tagNamesByManga[index]) {
+                getOrPut(name) { mutableListOf() }.add(title)
+            }
+        }
+    }
     private val authors = indexBy(LibraryGroup::creatorNames)
     private val savedByKind = snapshot.labels.groupBy { it.kind }
     private val savedTags = savedGroups(FavouritesKind.TAGS)
@@ -359,33 +374,80 @@ internal class FavouritesData(
      * same titles, which is how a translation and its original show up. [dismissed] holds pairs the user
      * already said are different.
      */
-    fun tagMergeSuggestions(dismissed: Set<String>): List<TagMergeSuggestion> {
+    fun tagMergeSuggestions(dismissed: Set<String>): List<TagMergeSuggestion> =
+        tagMergeCandidates.filterNot { it.key in dismissed }
+
+    private val tagMergeCandidates: List<TagMergeSuggestion> by lazy { computeTagMergeCandidates() }
+
+    /**
+     * Shared titles are counted once per title rather than by intersecting every pair of tag sets, and names
+     * are compared only inside a bucket of the same first letters, so a library with thousands of tags stays
+     * cheap enough to scan on a background thread.
+     */
+    private fun computeTagMergeCandidates(): List<TagMergeSuggestion> {
         val names = tags.keys.filter { it.isNotEmpty() }.sorted()
-        val ids = tags.mapValues { (_, titles) -> titles.mapTo(mutableSetOf()) { it.manga.id } }
-        val suggestions = mutableListOf<TagMergeSuggestion>()
-        val scores = mutableListOf<Double>()
-        for (first in names.indices) {
-            val leftName = names[first]
-            val left = ids.getValue(leftName)
-            for (second in first + 1 until names.size) {
-                val rightName = names[second]
-                if (tagPairKey(leftName, rightName) in dismissed) continue
-                val right = ids.getValue(rightName)
-                val smallest = minOf(left.size, right.size)
-                if (smallest == 0) continue
-                val shared = if (left.size <= right.size) left.count { it in right } else right.count { it in left }
-                val overlap = shared.toDouble() / smallest
-                val similarName = similarTagNames(leftName, rightName)
-                // A typo shows up in one source only, so its titles need not overlap; translations share titles.
-                val ranked = (similarName && smallest >= 2) || (overlap >= 0.9 && smallest >= 3)
-                if (!ranked) continue
-                suggestions += TagMergeSuggestion(leftName, rightName, shared)
-                scores += (if (similarName) 2.0 else 0.0) + overlap
+        if (names.size < 2) return emptyList()
+        val positions = names.withIndex().associate { (position, name) -> name to position }
+        val sizes = IntArray(names.size) { tags.getValue(names[it]).size }
+
+        val shared = HashMap<Long, Int>()
+        for (titleTags in tagNamesByManga) {
+            if (titleTags.size < 2) continue
+            val indexes = titleTags.mapNotNull(positions::get).sorted()
+            for (first in indexes.indices) {
+                for (second in first + 1 until indexes.size) {
+                    val key = pairKey(indexes[first], indexes[second], names.size)
+                    shared[key] = (shared[key] ?: 0) + 1
+                }
             }
         }
-        return suggestions.zip(scores)
-            .sortedWith(compareByDescending<Pair<TagMergeSuggestion, Double>> { it.second }.thenByDescending { it.first.shared })
-            .map { it.first }
+
+        val similar = mutableSetOf<Long>()
+        val buckets = HashMap<String, MutableList<Int>>()
+        for ((position, name) in names.withIndex()) {
+            val compact = name.replace(" ", "")
+            if (compact.length < 2) continue
+            buckets.getOrPut(compact.take(3)) { mutableListOf() }.add(position)
+        }
+        for (bucket in buckets.values) {
+            for (first in bucket.indices) {
+                for (second in first + 1 until bucket.size) {
+                    val left = bucket[first]
+                    val right = bucket[second]
+                    if (similarTagNames(names[left], names[right])) {
+                        similar += pairKey(left, right, names.size)
+                    }
+                }
+            }
+        }
+
+        val candidates = HashMap<Long, TagMergeSuggestion>()
+        val scores = HashMap<Long, Double>()
+        for ((key, count) in shared) {
+            val first = (key / names.size).toInt()
+            val second = (key % names.size).toInt()
+            val smallest = minOf(sizes[first], sizes[second])
+            if (smallest < 3) continue
+            val overlap = count.toDouble() / smallest
+            if (overlap < 0.9) continue
+            candidates[key] = TagMergeSuggestion(names[first], names[second], count)
+            scores[key] = overlap
+        }
+        for (key in similar) {
+            val first = (key / names.size).toInt()
+            val second = (key % names.size).toInt()
+            if (minOf(sizes[first], sizes[second]) < 2) continue
+            candidates.putIfAbsent(key, TagMergeSuggestion(names[first], names[second], shared[key] ?: 0))
+            scores[key] = (scores[key] ?: 0.0) + 2.0
+        }
+
+        return candidates.map { (key, suggestion) -> key to suggestion }
+            .sortedWith(
+                compareByDescending<Pair<Long, TagMergeSuggestion>> { scores.getValue(it.first) }
+                    .thenByDescending { it.second.shared }
+                    .thenBy { it.first },
+            )
+            .map { it.second }
     }
 
     private fun labelKey(kind: FavouritesKind, name: String): String =
