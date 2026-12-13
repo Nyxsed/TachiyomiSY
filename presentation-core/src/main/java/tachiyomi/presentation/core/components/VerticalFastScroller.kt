@@ -341,6 +341,11 @@ private class MeasuredListScrollIndicatorState(private val state: LazyListState)
     private var measuredCount = 0
     private var estimatedSize = 0
 
+    // Prefix sums of the measured items, so the offset of a long list costs O(log n) per frame instead of
+    // walking every item above the first visible one.
+    private var sizeTree = LongArray(1)
+    private var countTree = LongArray(1)
+
     private var lastLayoutInfo: LazyListLayoutInfo? = null
     private var _scrollOffset = 0
     private var _contentSize = 0
@@ -387,17 +392,39 @@ private class MeasuredListScrollIndicatorState(private val state: LazyListState)
         _contentSize = (layoutInfo.beforeContentPadding + itemsSize + layoutInfo.afterContentPadding)
             .coerceAtMost(Int.MAX_VALUE - 1L)
             .toInt()
-        var start = 0
-        for (i in 0..<first.index) start += sizeAt(i)
+        val measuredBefore = prefixSum(sizeTree, first.index)
+        val unmeasuredBefore = first.index - prefixSum(countTree, first.index)
+        val start = measuredBefore + unmeasuredBefore * estimatedSize
         val offset = start - first.offset
-        _scrollOffset = if (layoutInfo.reverseLayout) _contentSize - _viewportSize - offset else offset
+        _scrollOffset = (if (layoutInfo.reverseLayout) _contentSize - _viewportSize - offset else offset)
+            .coerceIn(0L, Int.MAX_VALUE.toLong())
+            .toInt()
     }
 
     private fun resize(count: Int) {
         if (count == sizes.size) return
-        for (i in count..<sizes.size) forget(i)
+        // Items past the new count no longer exist, so drop their accounting before rebuilding the trees.
+        for (i in count..<sizes.size) {
+            val size = sizes[i]
+            if (size == 0) continue
+            typeSizes[types[i]]?.let {
+                it[0] -= size
+                it[1]--
+            }
+            measuredSum -= size
+            measuredCount--
+        }
         sizes = sizes.copyOf(count)
         types = types.copyOf(count)
+        sizeTree = LongArray(count + 1)
+        countTree = LongArray(count + 1)
+        for (i in sizes.indices) {
+            val size = sizes[i]
+            if (size != 0) {
+                update(sizeTree, i, size.toLong())
+                update(countTree, i, 1L)
+            }
+        }
     }
 
     private fun record(index: Int, size: Int, type: Any?) {
@@ -411,6 +438,8 @@ private class MeasuredListScrollIndicatorState(private val state: LazyListState)
         }
         measuredSum += size
         measuredCount++
+        update(sizeTree, index, size.toLong())
+        update(countTree, index, 1L)
     }
 
     private fun forget(index: Int) {
@@ -423,6 +452,27 @@ private class MeasuredListScrollIndicatorState(private val state: LazyListState)
         measuredSum -= size
         measuredCount--
         sizes[index] = 0
+        update(sizeTree, index, -size.toLong())
+        update(countTree, index, -1L)
+    }
+
+    private fun update(tree: LongArray, index: Int, delta: Long) {
+        var position = index + 1
+        while (position < tree.size) {
+            tree[position] += delta
+            position += position and -position
+        }
+    }
+
+    /** Sum of the first [count] entries of a Fenwick tree. */
+    private fun prefixSum(tree: LongArray, count: Int): Long {
+        var sum = 0L
+        var position = count.coerceAtMost(tree.size - 1)
+        while (position > 0) {
+            sum += tree[position]
+            position -= position and -position
+        }
+        return sum
     }
 }
 
