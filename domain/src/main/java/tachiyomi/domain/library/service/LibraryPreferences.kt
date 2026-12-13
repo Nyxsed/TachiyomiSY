@@ -57,6 +57,9 @@ class LibraryPreferences private constructor(
         { Json.encodeToString(it) },
         { Json.decodeFromString(it) },
     )
+
+    /** Tag pairs the user marked as different, so the merge suggestions leave them alone. */
+    fun dismissedTagMerges(): Preference<Set<String>> = preferenceStore.getStringSet("library_dismissed_tag_merges")
     // SY <--
 
     val displayMode: Preference<LibraryDisplayMode> = preferenceStore.getObjectFromString(

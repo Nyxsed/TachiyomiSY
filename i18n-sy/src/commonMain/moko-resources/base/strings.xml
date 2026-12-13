@@ -797,6 +797,11 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="favourites_alias_pick">Merge “%1$s” into</string>
     <string name="favourites_aliases">Merged tags</string>
     <string name="favourites_alias_pair">%1$s → %2$s</string>
+    <string name="favourites_merges">Possible merges</string>
+    <string name="favourites_merge_pair">%1$s + %2$s</string>
+    <string name="favourites_merges_different">Different</string>
+    <string name="favourites_merges_empty">No tag pairs look like duplicates.</string>
+    <string name="favourites_merges_reset">Remember dismissed pairs again</string>
     <string name="favourites_update_collection">Update collection</string>
     <string name="favourites_updating_collection">Updating collection</string>
     <string name="favourites_edit_group">Edit group</string>

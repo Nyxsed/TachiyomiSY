@@ -238,6 +238,36 @@ class FavouritesDataTest {
     }
 
     @Test
+    fun `merge suggestions find near names and tags carried by the same titles`() {
+        val library = listOf(
+            listOf("Science Fiction", "Drama"),
+            listOf("Science Fiction", "Drama"),
+            listOf("Science Fiction"),
+            listOf("романтика", "romance"),
+            listOf("романтика", "romance"),
+            listOf("романтика", "romance"),
+            listOf("Horror", "Comedy"),
+            listOf("Science Ficton"),
+            listOf("Science Ficton"),
+        ).mapIndexed { index, tags ->
+            Manga.create().copy(id = index + 1L, ogTitle = "Title ${index + 1}", ogGenre = tags)
+        }
+        val data = FavouritesData(
+            library = library,
+            snapshot = FavouritesRepository.Snapshot(emptyList(), emptyList()),
+        )
+
+        val all = data.tagMergeSuggestions(emptySet())
+        all.map { it.first to it.second } shouldBe listOf(
+            "science fiction" to "science ficton",
+            "romance" to "романтика",
+        )
+        all.map { it.shared } shouldBe listOf(0, 3)
+        data.tagMergeSuggestions(setOf(tagPairKey("science fiction", "science ficton")))
+            .map { it.first to it.second } shouldBe listOf("romance" to "романтика")
+    }
+
+    @Test
     fun `tag graph excludes titles carrying any excluded node`() {
         val library = listOf(
             listOf("Action"),

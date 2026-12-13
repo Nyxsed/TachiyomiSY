@@ -44,6 +44,9 @@ data object TagGraphsRoute : NavKey
 data class TagGraphRoute(val id: String? = null) : NavKey
 
 @Serializable
+data object TagMergesRoute : NavKey
+
+@Serializable
 enum class FavouritesKind(val key: String) {
     MANGA("manga"),
     TAGS("tag"),
@@ -63,6 +66,35 @@ enum class FavouritesDisplay {
 
 /** Tags and authors differing only by case are the same label, stored and shown in lower case. */
 internal fun canonicalLabelName(name: String): String = name.trim().lowercase()
+
+private fun similarTagNames(first: String, second: String): Boolean {
+    val a = first.replace(" ", "")
+    val b = second.replace(" ", "")
+    if (a == b) return true
+    if (a.length >= 4 && b.length >= 4 && (a.contains(b) || b.contains(a))) return true
+    val limit = if (minOf(a.length, b.length) >= 8) 2 else 1
+    return kotlin.math.abs(a.length - b.length) <= limit && editDistance(a, b, limit) <= limit
+}
+
+/** Levenshtein distance, abandoned once it is known to exceed [limit]. */
+private fun editDistance(first: String, second: String, limit: Int): Int {
+    var previous = IntArray(second.length + 1) { it }
+    var current = IntArray(second.length + 1)
+    for (i in 1..first.length) {
+        current[0] = i
+        var rowMinimum = current[0]
+        for (j in 1..second.length) {
+            val substitution = previous[j - 1] + if (first[i - 1] == second[j - 1]) 0 else 1
+            current[j] = minOf(previous[j] + 1, current[j - 1] + 1, substitution)
+            rowMinimum = minOf(rowMinimum, current[j])
+        }
+        if (rowMinimum > limit) return limit + 1
+        val swap = previous
+        previous = current
+        current = swap
+    }
+    return previous[second.length]
+}
 
 internal data class FavouritesManga(val manga: Manga, val starred: Boolean, val visits: Long)
 
@@ -87,6 +119,14 @@ internal data class FavouritesTagGraphEntry(
 ) {
     val count: Int get() = manga.size
 }
+
+/** Two tags that look like one tag, either by name or by the titles they carry. */
+internal data class TagMergeSuggestion(val first: String, val second: String, val shared: Int) {
+    val key: String get() = tagPairKey(first, second)
+}
+
+internal fun tagPairKey(first: String, second: String): String =
+    if (first <= second) "$first\u0000$second" else "$second\u0000$first"
 
 internal class FavouritesData(
     library: List<Manga>,
@@ -313,6 +353,40 @@ internal class FavouritesData(
     fun tagNames(): List<String> = (tags.keys + addedLabels(FavouritesKind.TAGS))
         .filter { it.isNotEmpty() }
         .sorted()
+
+    /**
+     * Tag pairs that are worth merging: names differing by a typo or a word, or tags carried by nearly the
+     * same titles, which is how a translation and its original show up. [dismissed] holds pairs the user
+     * already said are different.
+     */
+    fun tagMergeSuggestions(dismissed: Set<String>): List<TagMergeSuggestion> {
+        val names = tags.keys.filter { it.isNotEmpty() }.sorted()
+        val ids = tags.mapValues { (_, titles) -> titles.mapTo(mutableSetOf()) { it.manga.id } }
+        val suggestions = mutableListOf<TagMergeSuggestion>()
+        val scores = mutableListOf<Double>()
+        for (first in names.indices) {
+            val leftName = names[first]
+            val left = ids.getValue(leftName)
+            for (second in first + 1 until names.size) {
+                val rightName = names[second]
+                if (tagPairKey(leftName, rightName) in dismissed) continue
+                val right = ids.getValue(rightName)
+                val smallest = minOf(left.size, right.size)
+                if (smallest == 0) continue
+                val shared = if (left.size <= right.size) left.count { it in right } else right.count { it in left }
+                val overlap = shared.toDouble() / smallest
+                val similarName = similarTagNames(leftName, rightName)
+                // A typo shows up in one source only, so its titles need not overlap; translations share titles.
+                val ranked = (similarName && smallest >= 2) || (overlap >= 0.9 && smallest >= 3)
+                if (!ranked) continue
+                suggestions += TagMergeSuggestion(leftName, rightName, shared)
+                scores += (if (similarName) 2.0 else 0.0) + overlap
+            }
+        }
+        return suggestions.zip(scores)
+            .sortedWith(compareByDescending<Pair<TagMergeSuggestion, Double>> { it.second }.thenByDescending { it.first.shared })
+            .map { it.first }
+    }
 
     private fun labelKey(kind: FavouritesKind, name: String): String =
         if (kind == FavouritesKind.TAGS) TagNames.resolve(name, aliases) else canonicalLabelName(name)

@@ -38,6 +38,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -59,6 +60,7 @@ import eu.kanade.presentation.manga.components.MangaCover
 import eu.kanade.tachiyomi.ui.library.LibraryTab
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import mihon.app.di.appGraph
 import mihon.core.navigation.LocalNavigator
 import mihon.core.navigation.MangaRoute
@@ -75,7 +77,6 @@ import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.sy.materialsymbols.SYMaterialSymbols
 import mihon.icons.sy.materialsymbols.automirroredrounded.CallMerge
 import tachiyomi.data.manga.FavouritesRepository.Member
-import tachiyomi.domain.library.model.TagNames
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.i18n.MR
@@ -291,6 +292,7 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
         if (isTagList) SYMR.strings.favourites_merge_tags else SYMR.strings.favourites_merge_authors,
     )
     val tagAliases by remember(libraryPreferences) { libraryPreferences.tagAliases() }.collectAsState()
+    val dismissedMerges by remember(libraryPreferences) { libraryPreferences.dismissedTagMerges() }.collectAsState()
     val sort by remember(preferences, route.kind) { preferences.sort(route.kind) }.collectAsState()
     val descending by remember(preferences, route.kind, sort) {
         preferences.sortDescending(route.kind, sort)
@@ -325,6 +327,10 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
         selected.any { if (label.groupId != null) it.groupId == label.groupId else it.groupId == null && it.name == label.name }
     }
     val selectedGroup = selection.singleOrNull()?.groupId
+    // Counting pairs walks every tag of the library, so it stays off the main thread.
+    val mergeCount by produceState(initialValue = null as Int?, data, dismissedMerges) {
+        value = withContext(Dispatchers.Default) { data?.tagMergeSuggestions(dismissedMerges)?.size }
+    }
 
     BackHandler(enabled = selection.isNotEmpty()) { selected = emptySet() }
 
@@ -423,6 +429,9 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
         } else {
             FastScrollLazyColumn(Modifier.padding(padding)) {
                 if (route.frequent) item { AllTimeLabel() }
+                if (isTagList) {
+                    item { MergesRow(mergeCount, onClick = { navigator.push(TagMergesRoute) }) }
+                }
                 if (isTagList && tagAliases.isNotEmpty()) {
                     item { AliasesRow(tagAliases.size, onClick = { showAliases = true }) }
                 }
@@ -588,12 +597,7 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
             source = aliasTag,
             names = data.tagNames(),
             onPick = { target ->
-                graph.appScope.launch(Dispatchers.IO) {
-                    val aliases = libraryPreferences.tagAliases().get()
-                    libraryPreferences.tagAliases().set(
-                        aliases + (TagNames.canonical(aliasTag) to TagNames.canonical(target)),
-                    )
-                }
+                graph.appScope.launch(Dispatchers.IO) { libraryPreferences.mergeTags(aliasTag, target) }
                 aliasSource = null
             },
             onDismiss = { aliasSource = null },
@@ -938,6 +942,20 @@ private fun AllTimeLabel() {
         stringResource(SYMR.strings.favourites_all_time),
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
         style = MaterialTheme.typography.labelLarge,
+    )
+}
+
+@Composable
+private fun MergesRow(count: Int?, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(stringResource(SYMR.strings.favourites_merges)) },
+        leadingContent = { Icon(SYMaterialSymbols.AutoMirroredRounded.CallMerge, contentDescription = null) },
+        trailingContent = if (count != null) {
+            { Text(count.toString()) }
+        } else {
+            null
+        },
+        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
     )
 }
 
