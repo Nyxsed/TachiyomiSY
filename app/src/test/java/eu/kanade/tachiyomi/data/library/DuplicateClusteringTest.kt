@@ -19,14 +19,14 @@ class DuplicateClusteringTest {
 
         val groups = clusterDuplicates(
             listOf(
-                Match(first, second, listOf(Reason.TITLE)),
-                Match(second, third, listOf(Reason.COVER)),
+                Match(first, second, listOf(Reason.TITLE, Reason.CREDIT)),
+                Match(second, third, listOf(Reason.COVER, Reason.TITLE)),
             ),
         )
 
         assertEquals(1, groups.size)
         assertEquals(listOf(1L, 2L, 3L), groups.single().titles.map { it.id })
-        assertEquals(listOf(Reason.COVER, Reason.TITLE), groups.single().reasons)
+        assertEquals(listOf(Reason.COVER, Reason.TITLE, Reason.CREDIT), groups.single().reasons)
     }
 
     @Test
@@ -45,8 +45,8 @@ class DuplicateClusteringTest {
     fun `tracker evidence ranks a group first, then group size`() {
         val groups = clusterDuplicates(
             listOf(
-                Match(title(1), title(2), listOf(Reason.TITLE)),
-                Match(title(2), title(3), listOf(Reason.TITLE)),
+                Match(title(1), title(2), listOf(Reason.TITLE, Reason.CREDIT)),
+                Match(title(2), title(3), listOf(Reason.TITLE, Reason.CREDIT)),
                 Match(title(4), title(5), listOf(Reason.COVER)),
                 Match(title(6), title(7), listOf(Reason.TRACKER)),
             ),
@@ -56,6 +56,55 @@ class DuplicateClusteringTest {
             listOf(listOf(6L, 7L), listOf(1L, 2L, 3L), listOf(4L, 5L)),
             groups.map { group -> group.titles.map { it.id } },
         )
+    }
+
+    @Test
+    fun `title-only matches stay pairs instead of chaining`() {
+        val groups = clusterDuplicates(
+            listOf(
+                Match(title(1), title(2), listOf(Reason.TITLE)),
+                Match(title(2), title(3), listOf(Reason.TITLE)),
+            ),
+        )
+
+        assertEquals(listOf(listOf(1L, 2L), listOf(2L, 3L)), groups.map { group -> group.titles.map { it.id } })
+    }
+
+    @Test
+    fun `a shared cover alone does not join titles`() {
+        val groups = clusterDuplicates(
+            listOf(
+                Match(title(1), title(2), listOf(Reason.COVER)),
+                Match(title(2), title(3), listOf(Reason.COVER)),
+            ),
+        )
+
+        assertEquals(2, groups.size)
+        assertEquals(listOf(2, 2), groups.map { it.titles.size })
+    }
+
+    @Test
+    fun `a cover with a matching title still joins titles`() {
+        val groups = clusterDuplicates(
+            listOf(
+                Match(title(1), title(2), listOf(Reason.COVER, Reason.TITLE)),
+                Match(title(2), title(3), listOf(Reason.TITLE, Reason.CREDIT)),
+            ),
+        )
+
+        assertEquals(listOf(listOf(1L, 2L, 3L)), groups.map { group -> group.titles.map { it.id } })
+    }
+
+    @Test
+    fun `a group stops growing at ten titles`() {
+        val matches = (1L..11L).zipWithNext { first, second ->
+            Match(title(first), title(second), listOf(Reason.TRACKER))
+        }
+
+        val groups = clusterDuplicates(matches)
+
+        assertEquals(1, groups.size)
+        assertEquals(10, groups.single().titles.size)
     }
 
     private fun title(id: Long) = Title(id = id, name = "title $id", source = 1, cachedCoverPath = null)

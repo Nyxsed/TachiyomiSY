@@ -277,6 +277,13 @@ class FindLibraryDuplicates(
 
 /**
  * Folds [matches] into groups with union-find, so A–B and B–C become one A/B/C group instead of two pairs.
+ *
+ * Only evidence that is strong on its own joins titles: one tracker entry, a cover together with another
+ * signal, or a matching title together with a shared credit or description. Chaining on a title match alone
+ * links half the library through a generic name, and a cover alone links every title that shares a
+ * placeholder, so those stay pairs. A group also stops growing at [maxGroupSize], since a larger component
+ * means the evidence is generic rather than a set of duplicates.
+ *
  * Groups are ordered by how strong their evidence is: a shared tracker first, then the largest group.
  */
 internal fun clusterDuplicates(matches: List<FindLibraryDuplicates.Match>): List<FindLibraryDuplicates.Group> {
@@ -289,6 +296,7 @@ internal fun clusterDuplicates(matches: List<FindLibraryDuplicates.Match>): List
     }
     val positions = titles.keys.withIndex().associate { (position, id) -> id to position }
     val parent = IntArray(titles.size) { it }
+    val sizes = IntArray(titles.size) { 1 }
 
     fun find(node: Int): Int {
         var root = node
@@ -302,10 +310,21 @@ internal fun clusterDuplicates(matches: List<FindLibraryDuplicates.Match>): List
         return root
     }
 
-    for (match in matches) {
+    val strongestFirst = matches.sortedWith(
+        compareByDescending<FindLibraryDuplicates.Match> { it.strength() }
+            .thenBy { it.first.id }
+            .thenBy { it.second.id },
+    )
+    for (match in strongestFirst) {
+        if (!match.joinsTitles()) continue
         val first = find(positions.getValue(match.first.id))
         val second = find(positions.getValue(match.second.id))
-        if (first != second) parent[maxOf(first, second)] = minOf(first, second)
+        if (first == second) continue
+        val merged = sizes[first] + sizes[second]
+        if (merged > maxGroupSize) continue
+        val root = minOf(first, second)
+        parent[maxOf(first, second)] = root
+        sizes[root] = merged
     }
 
     val members = LinkedHashMap<Int, MutableList<FindLibraryDuplicates.Title>>()
@@ -318,7 +337,7 @@ internal fun clusterDuplicates(matches: List<FindLibraryDuplicates.Match>): List
         reasons.getOrPut(root) { linkedSetOf() }.addAll(match.reasons)
     }
 
-    return members
+    val grouped = members.filterValues { it.size > 1 }
         .map { (root, groupTitles) ->
             val groupReasons = reasons.getValue(root)
             FindLibraryDuplicates.Group(
@@ -326,6 +345,25 @@ internal fun clusterDuplicates(matches: List<FindLibraryDuplicates.Match>): List
                 reasons = FindLibraryDuplicates.Reason.entries.filter { it in groupReasons },
             )
         }
+
+    // Evidence too weak to chain still names a pair, as long as neither of its titles already sits in a group.
+    val pairs = LinkedHashMap<String, FindLibraryDuplicates.Group>()
+    for (match in matches) {
+        val firstRoot = find(positions.getValue(match.first.id))
+        val secondRoot = find(positions.getValue(match.second.id))
+        if (firstRoot == secondRoot) continue
+        if (members.getValue(firstRoot).size > 1 || members.getValue(secondRoot).size > 1) continue
+        val key = "${minOf(match.first.id, match.second.id)}:${maxOf(match.first.id, match.second.id)}"
+        pairs.putIfAbsent(
+            key,
+            FindLibraryDuplicates.Group(
+                titles = listOf(match.first, match.second),
+                reasons = FindLibraryDuplicates.Reason.entries.filter { it in match.reasons },
+            ),
+        )
+    }
+
+    return (grouped + pairs.values)
         .sortedWith(
             compareByDescending<FindLibraryDuplicates.Group> {
                 FindLibraryDuplicates.Reason.TRACKER in it.reasons
@@ -333,4 +371,22 @@ internal fun clusterDuplicates(matches: List<FindLibraryDuplicates.Match>): List
                 .thenByDescending { it.titles.size }
                 .thenByDescending { it.reasons.size },
         )
+}
+
+private const val maxGroupSize = 10
+
+private fun FindLibraryDuplicates.Match.joinsTitles(): Boolean = when {
+    FindLibraryDuplicates.Reason.TRACKER in reasons -> true
+    reasons.size > 1 -> true
+    else -> false
+}
+
+private fun FindLibraryDuplicates.Match.strength(): Int = reasons.sumOf { reason ->
+    when (reason) {
+        FindLibraryDuplicates.Reason.TRACKER -> 8
+        FindLibraryDuplicates.Reason.COVER -> 4
+        FindLibraryDuplicates.Reason.TITLE -> 2
+        FindLibraryDuplicates.Reason.CREDIT -> 1
+        FindLibraryDuplicates.Reason.DESCRIPTION -> 1
+    }
 }
