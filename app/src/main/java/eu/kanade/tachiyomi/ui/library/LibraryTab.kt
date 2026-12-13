@@ -21,6 +21,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation3.runtime.result.LocalResultEventBus
 import androidx.navigation3.runtime.result.ResultEffect
 import dev.zacsweers.metrox.viewmodel.assistedMetroViewModel
+import eu.kanade.domain.manga.interactor.MergeLibraryEntries
 import eu.kanade.presentation.category.components.ChangeCategoryDialog
 import eu.kanade.presentation.library.DeleteLibraryMangaDialog
 import eu.kanade.presentation.library.LibraryDuplicatesRoute
@@ -267,13 +268,13 @@ fun LibraryTab(
                         viewModel.clearSelection()
                         scope.launch(Dispatchers.IO) {
                             when (val result = viewModel.mergeLibraryEntries(selection)) {
-                                is LibraryViewModel.LibraryMergeResult.Success -> {
+                                is MergeLibraryEntries.Result.Success -> {
                                     viewModel.showMergeFinishedDialog(result.removableEntries, result.mergedMangaId)
                                 }
-                                is LibraryViewModel.LibraryMergeResult.Nothing -> {
+                                is MergeLibraryEntries.Result.Nothing -> {
                                     snackbarHostState.showSnackbar(context.stringResource(SYMR.strings.merged_references_invalid))
                                 }
-                                is LibraryViewModel.LibraryMergeResult.Error -> {
+                                is MergeLibraryEntries.Result.Error -> {
                                     withContext(Dispatchers.Main) {
                                         context.toast(
                                             context.stringResource(SYMR.strings.failed_merge, result.message),

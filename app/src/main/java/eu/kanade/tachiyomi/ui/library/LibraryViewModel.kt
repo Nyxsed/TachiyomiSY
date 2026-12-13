@@ -20,7 +20,7 @@ import eu.kanade.core.preference.asState
 import eu.kanade.core.util.fastFilterNot
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.chapter.interactor.SetReadStatus
-import eu.kanade.domain.manga.interactor.SmartSearchMerge
+import eu.kanade.domain.manga.interactor.MergeLibraryEntries
 import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.sync.SyncPreferences
@@ -163,7 +163,7 @@ class LibraryViewModel(
     private val getTracks: GetTracks,
     private val setMangaUserInfo: SetMangaUserInfo,
     private val getMergedChaptersByMangaId: GetMergedChaptersByMangaId,
-    private val smartSearchMerge: SmartSearchMerge,
+    private val mergeEntries: MergeLibraryEntries,
 
     syncPreferences: SyncPreferences,
     val favoritesSync: FavoritesSyncHelper,
@@ -937,42 +937,11 @@ class LibraryViewModel(
         }
     }
 
-    sealed interface LibraryMergeResult {
-        data class Success(val mergedMangaId: Long, val removableEntries: List<Manga>) : LibraryMergeResult
-        data object Nothing : LibraryMergeResult
-        data class Error(val message: String) : LibraryMergeResult
-    }
-
     /**
-     * Merges [selectedMangas] into a single merged entry. The first merged entry is the target; if
-     * there is none, the first entry creates a new one.
+     * Merges [selectedMangas] into a single merged entry, see [MergeLibraryEntries].
      */
-    suspend fun mergeLibraryEntries(selectedMangas: List<Manga>): LibraryMergeResult {
-        val mergedManga = selectedMangas.firstOrNull { it.source == MERGED_SOURCE_ID }?.let { listOf(it) }
-            ?: emptyList()
-        val toMergeMangas = mergedManga + selectedMangas.filterNot { it.source == MERGED_SOURCE_ID }
-        if (toMergeMangas.size <= 1) return LibraryMergeResult.Nothing
-
-        val removableEntries = toMergeMangas.filterNot { it.source == MERGED_SOURCE_ID }
-        return try {
-            var mergingMangaId = toMergeMangas.first().id
-            for (manga in toMergeMangas.drop(1)) {
-                mergingMangaId = smartSearchMerge.smartSearchMerge(manga, mergingMangaId).id
-            }
-            val categoryIds = toMergeMangas
-                .flatMap { getCategories.await(it.id) }
-                .map { it.id }
-                .toSet()
-                .toList()
-            setMangaCategories.await(mergingMangaId, categoryIds)
-            LibraryMergeResult.Success(mergingMangaId, removableEntries)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            logcat(LogPriority.ERROR, e) { "Failed to merge" }
-            LibraryMergeResult.Error(e.message.orEmpty())
-        }
-    }
+    suspend fun mergeLibraryEntries(selectedMangas: List<Manga>): MergeLibraryEntries.Result =
+        mergeEntries.await(selectedMangas)
     // SY <--
 
     private fun List<Chapter>.filterNotQueuedOrDownloaded(manga: Manga): List<Chapter> {

@@ -8,12 +8,14 @@ import coil3.request.ImageRequest
 import dev.zacsweers.metro.Inject
 import eu.kanade.tachiyomi.data.cache.CoverCache
 import eu.kanade.tachiyomi.data.coil.MangaCoverFetcher
+import eu.kanade.tachiyomi.data.download.DownloadManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.channelFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import tachiyomi.data.manga.FavouritesRepository
 import tachiyomi.domain.manga.interactor.GetLibraryManga
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.MangaCover
@@ -30,6 +32,8 @@ class FindLibraryDuplicates(
     private val getLibraryManga: GetLibraryManga,
     private val trackRepository: TrackRepository,
     private val coverCache: CoverCache,
+    private val downloadManager: DownloadManager,
+    private val favouritesRepository: FavouritesRepository,
 ) {
     suspend fun prepare(): Scan = withContext(Dispatchers.IO) {
         val manga = getLibraryManga.await().map { it.manga }.distinctBy { it.id }
@@ -86,6 +90,10 @@ class FindLibraryDuplicates(
         val total = manga.size.toLong()
         update(Progress(Stage.HASHING, 0, total))
         val tracks = trackRepository.getTracks().filter { it.remoteId != 0L }.groupBy { it.mangaId }
+        val starred = favouritesRepository.snapshot().manga
+            .filter { it.starred }
+            .mapTo(mutableSetOf()) { it.source_id to it.manga_url }
+        val downloadCounts = downloadManager.getDownloadCounts(manga)
         val covers = mutableMapOf<String, CachedCover?>()
         val entries = manga.mapIndexed { index, entry ->
             ensureActive()
@@ -105,7 +113,14 @@ class FindLibraryDuplicates(
                 description = normalize(entry.ogDescription)?.takeIf { it.length >= 100 },
                 tracks = tracks[entry.id].orEmpty().map { TrackKey(it.trackerId, it.remoteId) }.toSet(),
                 manga = entry,
-                titleEntry = Title(entry.id, entry.title, entry.source, cover?.file?.path),
+                titleEntry = Title(
+                    id = entry.id,
+                    name = entry.title,
+                    source = entry.source,
+                    cachedCoverPath = cover?.file?.path,
+                    starred = (entry.source to entry.url) in starred,
+                    hasDownloads = (downloadCounts[entry.id] ?: 0) > 0,
+                ),
                 hash = cover?.hash,
             )
         }
@@ -218,8 +233,20 @@ class FindLibraryDuplicates(
     @Serializable
     data class Match(val first: Title, val second: Title, val reasons: List<Reason>)
 
+    /**
+     * Titles linked to each other through one or more [Match]es, so a chain of pairs becomes a single group.
+     */
+    data class Group(val titles: List<Title>, val reasons: List<Reason>)
+
     @Serializable
-    data class Title(val id: Long, val name: String, val source: Long, val cachedCoverPath: String?)
+    data class Title(
+        val id: Long,
+        val name: String,
+        val source: Long,
+        val cachedCoverPath: String?,
+        val starred: Boolean = false,
+        val hasDownloads: Boolean = false,
+    )
 
     enum class Reason { TRACKER, COVER, TITLE, CREDIT, DESCRIPTION }
 
@@ -246,4 +273,64 @@ class FindLibraryDuplicates(
         const val coverDownloadConcurrency = 4
         val wordSeparators = Regex("[^\\p{L}\\p{M}\\p{N}]+")
     }
+}
+
+/**
+ * Folds [matches] into groups with union-find, so A–B and B–C become one A/B/C group instead of two pairs.
+ * Groups are ordered by how strong their evidence is: a shared tracker first, then the largest group.
+ */
+internal fun clusterDuplicates(matches: List<FindLibraryDuplicates.Match>): List<FindLibraryDuplicates.Group> {
+    if (matches.isEmpty()) return emptyList()
+
+    val titles = LinkedHashMap<Long, FindLibraryDuplicates.Title>()
+    for (match in matches) {
+        titles.putIfAbsent(match.first.id, match.first)
+        titles.putIfAbsent(match.second.id, match.second)
+    }
+    val positions = titles.keys.withIndex().associate { (position, id) -> id to position }
+    val parent = IntArray(titles.size) { it }
+
+    fun find(node: Int): Int {
+        var root = node
+        while (parent[root] != root) root = parent[root]
+        var current = node
+        while (parent[current] != current) {
+            val next = parent[current]
+            parent[current] = root
+            current = next
+        }
+        return root
+    }
+
+    for (match in matches) {
+        val first = find(positions.getValue(match.first.id))
+        val second = find(positions.getValue(match.second.id))
+        if (first != second) parent[maxOf(first, second)] = minOf(first, second)
+    }
+
+    val members = LinkedHashMap<Int, MutableList<FindLibraryDuplicates.Title>>()
+    for ((id, title) in titles) {
+        members.getOrPut(find(positions.getValue(id))) { mutableListOf() }.add(title)
+    }
+    val reasons = mutableMapOf<Int, MutableSet<FindLibraryDuplicates.Reason>>()
+    for (match in matches) {
+        val root = find(positions.getValue(match.first.id))
+        reasons.getOrPut(root) { linkedSetOf() }.addAll(match.reasons)
+    }
+
+    return members
+        .map { (root, groupTitles) ->
+            val groupReasons = reasons.getValue(root)
+            FindLibraryDuplicates.Group(
+                titles = groupTitles,
+                reasons = FindLibraryDuplicates.Reason.entries.filter { it in groupReasons },
+            )
+        }
+        .sortedWith(
+            compareByDescending<FindLibraryDuplicates.Group> {
+                FindLibraryDuplicates.Reason.TRACKER in it.reasons
+            }
+                .thenByDescending { it.titles.size }
+                .thenByDescending { it.reasons.size },
+        )
 }

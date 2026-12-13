@@ -89,4 +89,8 @@
         <item quantity="one">%1$d manga</item>
         <item quantity="other">%1$d manga</item>
     </plurals>
+    <plurals name="library_duplicates_group">
+        <item quantity="one">%1$d duplicate</item>
+        <item quantity="other">%1$d duplicates</item>
+    </plurals>
 </resources>

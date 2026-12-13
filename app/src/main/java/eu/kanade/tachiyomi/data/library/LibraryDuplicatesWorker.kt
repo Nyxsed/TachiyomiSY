@@ -68,7 +68,9 @@ class LibraryDuplicatesWorker(context: Context, params: WorkerParameters) : Coro
             publish(FindLibraryDuplicates.Progress(FindLibraryDuplicates.Stage.SAVING))
             saveResult(context, SavedResult(id.toString(), matches))
             currentCoroutineContext().ensureActive()
-            notifyFinished(context.stringResource(SYMR.strings.library_duplicates_matches_found, matches.matches.size))
+            notifyFinished(
+                context.stringResource(SYMR.strings.library_duplicates_matches_found, clusterDuplicates(matches.matches).size),
+            )
             Result.success()
         } catch (e: CancellationException) {
             throw e

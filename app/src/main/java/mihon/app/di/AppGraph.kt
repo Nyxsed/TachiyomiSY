@@ -8,6 +8,8 @@ import dev.zacsweers.metrox.viewmodel.MetroViewModelFactory
 import dev.zacsweers.metrox.viewmodel.ViewModelGraph
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.domain.extension.interactor.TrustExtension
+import eu.kanade.domain.manga.interactor.MergeLibraryEntries
+import eu.kanade.domain.manga.interactor.UpdateManga
 import eu.kanade.domain.source.service.SourcePreferences
 import eu.kanade.domain.sync.SyncPreferences
 import eu.kanade.domain.track.interactor.AddTracks
@@ -130,6 +132,8 @@ interface AppGraph : ViewModelGraph {
     val favouritesRepository: FavouritesRepository
     val favouritesPreferences: FavouritesPreferences
     val findLibraryDuplicates: FindLibraryDuplicates
+    val mergeLibraryEntries: MergeLibraryEntries
+    val updateManga: UpdateManga
 
     // SY <--
     val libraryPreferences: LibraryPreferences

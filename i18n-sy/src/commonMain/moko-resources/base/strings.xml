@@ -739,9 +739,13 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="library_duplicates_saving">Saving results…</string>
     <string name="library_duplicates_background">The search continues in the background if you leave this screen.</string>
     <string name="library_duplicates_cancelled">Duplicate search canceled.</string>
-    <string name="library_duplicates_matches_found">Possible duplicate pairs found: %1$d</string>
+    <string name="library_duplicates_matches_found">Duplicate groups found: %1$d</string>
     <string name="library_duplicates_failed_downloads">Cover downloads that failed: %1$d</string>
     <string name="library_duplicates_scan_again">Scan again</string>
+    <string name="library_duplicates_remove">Remove from library</string>
+    <string name="library_duplicates_remove_failed">Could not remove the entry from the library.</string>
+    <string name="library_duplicates_merged">Entries merged</string>
+    <string name="library_duplicates_merge_confirm">Merge %1$d entries into one and remove them from the library?</string>
     <string name="library_duplicates_reason_tracker">Same tracker entry</string>
     <string name="library_duplicates_reason_cover">Similar covers</string>
     <string name="library_duplicates_reason_title">Matching title</string>
