@@ -3,8 +3,10 @@ package eu.kanade.tachiyomi.ui.library
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.ReportDrawnWhen
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -421,16 +423,30 @@ fun LibraryTab(
                 },
                 onCopyTag = { context.copyToClipboard(it, it) },
                 onApply = { destinations ->
-                    val moved = viewModel.organizeByTag(dialog.source.id, destinations)
-                    if (moved != null) {
+                    val move = viewModel.organizeByTag(dialog.source.id, destinations)
+                    if (move != null) {
                         onDismissRequest()
                         scope.launch {
-                            snackbarHostState.showSnackbar(
-                                context.stringResource(SYMR.strings.library_organize_by_tag_moved, moved),
+                            val result = snackbarHostState.showSnackbar(
+                                message = context.stringResource(SYMR.strings.library_organize_by_tag_moved, move.moved),
+                                actionLabel = context.stringResource(SYMR.strings.library_organize_by_tag_undo),
+                                duration = SnackbarDuration.Long,
                             )
+                            if (result == SnackbarResult.ActionPerformed) {
+                                val undone = viewModel.undoOrganizeByTag(move)
+                                snackbarHostState.showSnackbar(
+                                    context.stringResource(
+                                        if (undone) {
+                                            SYMR.strings.library_organize_by_tag_undone
+                                        } else {
+                                            SYMR.strings.library_organize_by_tag_undo_failed
+                                        },
+                                    ),
+                                )
+                            }
                         }
                     }
-                    moved != null
+                    move != null
                 },
             )
         }

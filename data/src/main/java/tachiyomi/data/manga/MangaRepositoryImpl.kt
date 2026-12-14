@@ -166,9 +166,13 @@ class MangaRepositoryImpl(
     }
 
     // SY -->
-    override suspend fun moveMangaToCategories(sourceId: Long, destinations: Map<Long, Set<Long>>): Int {
+    override suspend fun moveMangaToCategories(
+        sourceId: Long,
+        destinations: Map<Long, Set<Long>>,
+    ): MangaRepository.MovedCategories {
         return database.transactionWithResult {
             val entries = getLibraryManga().filter { sourceId in it.categories && it.manga.id in destinations }
+            val previous = entries.associate { it.manga.id to it.categories.toSet() }
             entries.forEach { entry ->
                 val mangaId = entry.manga.id
                 destinations.getValue(mangaId).forEach { categoryId ->
@@ -176,7 +180,18 @@ class MangaRepositoryImpl(
                 }
                 database.manga_categoryQueries.deleteMangaCategory(mangaId = mangaId, categoryId = sourceId)
             }
-            entries.size
+            MangaRepository.MovedCategories(entries.size, previous)
+        }
+    }
+
+    override suspend fun restoreMangaCategories(previous: Map<Long, Set<Long>>) {
+        database.transaction {
+            previous.forEach { (mangaId, categoryIds) ->
+                database.manga_categoryQueries.deleteMangaCategoryByMangaId(mangaId)
+                categoryIds.forEach { categoryId ->
+                    database.manga_categoryQueries.insert(mangaId = mangaId, categoryId = categoryId)
+                }
+            }
         }
     }
     // SY <--

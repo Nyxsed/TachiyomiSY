@@ -720,6 +720,9 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="library_organize_by_tag_no_matches">No tags match your search.</string>
     <string name="library_organize_by_tag_count">%1$d to move</string>
     <string name="library_organize_by_tag_moved">Entries moved: %1$d</string>
+    <string name="library_organize_by_tag_undo">Undo</string>
+    <string name="library_organize_by_tag_undone">Move undone</string>
+    <string name="library_organize_by_tag_undo_failed">Could not undo the move. Try again.</string>
     <string name="library_organize_by_tag_save_rules">Save rules</string>
     <string name="library_organize_by_tag_move">Move entries</string>
     <string name="library_organize_by_tag_priority">Priority</string>

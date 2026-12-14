@@ -1450,7 +1450,10 @@ class LibraryViewModel(
         }
     }
 
-    suspend fun organizeByTag(sourceId: Long, destinations: Map<Long, Set<Long>>): Int? {
+    suspend fun organizeByTag(
+        sourceId: Long,
+        destinations: Map<Long, Set<Long>>,
+    ): MangaRepository.MovedCategories? {
         return try {
             mangaRepository.moveMangaToCategories(sourceId, destinations)
         } catch (e: CancellationException) {
@@ -1458,6 +1461,18 @@ class LibraryViewModel(
         } catch (e: Exception) {
             logcat(LogPriority.ERROR, e) { "Failed to organize the library by tag" }
             null
+        }
+    }
+
+    suspend fun undoOrganizeByTag(move: MangaRepository.MovedCategories): Boolean {
+        return try {
+            mangaRepository.restoreMangaCategories(move.previous)
+            true
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            logcat(LogPriority.ERROR, e) { "Failed to undo organizing the library by tag" }
+            false
         }
     }
 

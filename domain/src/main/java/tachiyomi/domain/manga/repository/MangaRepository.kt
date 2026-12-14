@@ -47,7 +47,15 @@ interface MangaRepository {
     suspend fun setMangaCategories(mangaId: Long, categoryIds: List<Long>)
 
     // SY -->
-    suspend fun moveMangaToCategories(sourceId: Long, destinations: Map<Long, Set<Long>>): Int
+    data class MovedCategories(
+        val moved: Int,
+        /** Category ids each moved title had before the move, keyed by title id. */
+        val previous: Map<Long, Set<Long>>,
+    )
+
+    suspend fun moveMangaToCategories(sourceId: Long, destinations: Map<Long, Set<Long>>): MovedCategories
+
+    suspend fun restoreMangaCategories(previous: Map<Long, Set<Long>>)
     // SY <--
 
     suspend fun getExcludedScanlators(mangaId: Long): Set<String>
