@@ -13,6 +13,7 @@ data class LibraryItem(
     // SY -->
     val starred: Boolean = false,
     val readingVisits: Long = 0,
+    val tagSpecificity: Double = 0.0,
     val cacheCoverOnly: Boolean = false,
     // SY <--
 ) {

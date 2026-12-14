@@ -50,6 +50,8 @@ import eu.kanade.tachiyomi.ui.favourites.FavouritesListRoute
 import eu.kanade.tachiyomi.ui.favourites.FavouritesListScreen
 import eu.kanade.tachiyomi.ui.favourites.FavouritesTitlesRoute
 import eu.kanade.tachiyomi.ui.favourites.FavouritesTitlesScreen
+import eu.kanade.tachiyomi.ui.favourites.TagCloudRoute
+import eu.kanade.tachiyomi.ui.favourites.TagCloudScreen
 import eu.kanade.tachiyomi.ui.favourites.TagGraphRoute
 import eu.kanade.tachiyomi.ui.favourites.TagGraphScreen
 import eu.kanade.tachiyomi.ui.favourites.TagGraphsRoute
@@ -91,6 +93,7 @@ fun EntryProviderScope<NavKey>.appEntries() {
     entry<FavouritesTitlesRoute> { FavouritesTitlesScreen(it) }
     entry<TagGraphsRoute> { TagGraphsScreen() }
     entry<TagGraphRoute> { TagGraphScreen(it) }
+    entry<TagCloudRoute> { TagCloudScreen() }
     entry<TagMergesRoute> { TagMergesScreen() }
     entry<LibraryDuplicatesRoute> { LibraryDuplicatesScreen() }
     // SY <--

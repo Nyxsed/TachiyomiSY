@@ -357,6 +357,106 @@ class FavouritesDataTest {
     }
 
     @Test
+    fun `tag cloud weighs favourite tags and groups co-occurring ones into blocks`() {
+        val library = listOf(
+            listOf("Action", "Fantasy"),
+            listOf("Action", "Fantasy"),
+            listOf("Action", "Fantasy"),
+            listOf("Action", "Romance"),
+            listOf("Comedy", "Romance"),
+            listOf("Drama"),
+        ).mapIndexed { index, tags ->
+            Manga.create().copy(
+                id = index + 1L,
+                source = 42,
+                url = "/t${index + 1}",
+                ogTitle = "Title ${index + 1}",
+                ogGenre = tags,
+            )
+        }
+        val data = FavouritesData(
+            library = library,
+            snapshot = FavouritesRepository.Snapshot(
+                manga = listOf(
+                    Favourites_manga(42, "/t1", true, 5),
+                    Favourites_manga(42, "/t4", true, 0),
+                ),
+                labels = emptyList(),
+            ),
+        )
+
+        val libraryCloud = data.tagCloud(favouritesOnly = false)
+        libraryCloud.tags.map { it.name } shouldBe listOf("action", "fantasy", "romance", "comedy", "drama")
+        libraryCloud.blocks.map { block -> block.topTags to block.count } shouldBe
+            listOf(listOf("action", "fantasy") to 4)
+
+        val favouritesCloud = data.tagCloud(favouritesOnly = true)
+        favouritesCloud.tags.map { it.name } shouldBe listOf("action", "fantasy", "romance")
+        favouritesCloud.blocks shouldBe emptyList()
+    }
+
+    @Test
+    fun `a cloud route matches any of its tags and can keep only starred titles`() {
+        val library = listOf(
+            listOf("Action", "Fantasy"),
+            listOf("Action", "Fantasy"),
+            listOf("Action", "Fantasy"),
+            listOf("Action", "Romance"),
+            listOf("Comedy", "Romance"),
+            listOf("Drama"),
+        ).mapIndexed { index, tags ->
+            Manga.create().copy(
+                id = index + 1L,
+                source = 42,
+                url = "/t${index + 1}",
+                ogTitle = "Title ${index + 1}",
+                ogGenre = tags,
+            )
+        }
+        val data = FavouritesData(
+            library = library,
+            snapshot = FavouritesRepository.Snapshot(
+                manga = listOf(
+                    Favourites_manga(42, "/t1", true, 0),
+                    Favourites_manga(42, "/t4", true, 0),
+                ),
+                labels = emptyList(),
+            ),
+        )
+        val list = FavouritesListRoute(FavouritesKind.TAGS, frequent = false)
+
+        data.titles(FavouritesTitlesRoute(list, name = "block", anyTags = listOf("Fantasy", "Romance")))
+            .map { it.manga.id } shouldBe listOf(1L, 2L, 3L, 4L, 5L)
+        data.titles(
+            FavouritesTitlesRoute(list, name = "block", anyTags = listOf("Fantasy", "Romance"), starredOnly = true),
+        ).map { it.manga.id } shouldBe listOf(1L, 4L)
+    }
+
+    @Test
+    fun `tag specificity puts titles with rarer tags first`() {
+        val library = listOf(
+            listOf("Action", "Fantasy"),
+            listOf("Action", "Fantasy"),
+            listOf("Action", "Fantasy"),
+            listOf("Action", "Romance"),
+            listOf("Comedy", "Romance"),
+            listOf("Drama"),
+        ).mapIndexed { index, tags ->
+            Manga.create().copy(
+                id = index + 1L,
+                source = 42,
+                url = "/t${index + 1}",
+                ogTitle = "Title ${index + 1}",
+                ogGenre = tags,
+            )
+        }
+        val data = FavouritesData(library, FavouritesRepository.Snapshot(emptyList(), emptyList()))
+
+        data.tagSpecificities().entries.sortedByDescending { it.value }.map { it.key } shouldBe
+            listOf(6L, 5L, 4L, 1L, 2L, 3L)
+    }
+
+    @Test
     fun `the most opened graphs come first for the favourites tab`() {
         val data = FavouritesData(
             library = emptyList(),

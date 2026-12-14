@@ -782,6 +782,7 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="favourites_no_matches">No matches</string>
     <string name="favourites_merge_authors">Merge authors</string>
     <string name="favourites_sort_frequency">Reading frequency</string>
+    <string name="favourites_sort_specificity">Tag specificity</string>
     <string name="favourites_sort_manga_count">Manga count</string>
     <string name="favourites_display_covers">Covers</string>
     <string name="favourites_tag_graph">Tag graph</string>
@@ -793,6 +794,14 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="favourites_tag_graph_no_saved">No saved graphs</string>
     <string name="favourites_tag_graph_delete">Delete graph</string>
     <string name="favourites_tag_graph_new">New graph</string>
+    <string name="favourites_tag_cloud">Tag cloud</string>
+    <string name="favourites_tag_cloud_summary">Tags and the blocks they form</string>
+    <string name="favourites_tag_cloud_favourites">Favourites</string>
+    <string name="favourites_tag_cloud_library">Whole library</string>
+    <string name="favourites_tag_cloud_blocks">Blocks</string>
+    <string name="favourites_tag_cloud_tags">Tags</string>
+    <string name="favourites_tag_cloud_empty">No tags to show yet</string>
+    <string name="favourites_tag_cloud_more">+%1$d</string>
     <string name="favourites_tag_graph_include">Include</string>
     <string name="favourites_tag_graph_exclude">Except</string>
     <string name="favourites_tag_graph_keeps">→ %1$d</string>

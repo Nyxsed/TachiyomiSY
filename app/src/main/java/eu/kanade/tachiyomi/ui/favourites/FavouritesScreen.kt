@@ -73,6 +73,7 @@ import mihon.icons.materialsymbols.rounded.Book
 import mihon.icons.materialsymbols.rounded.Delete
 import mihon.icons.materialsymbols.rounded.DeleteSweep
 import mihon.icons.materialsymbols.rounded.Edit
+import mihon.icons.materialsymbols.rounded.Explore
 import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.sy.materialsymbols.SYMaterialSymbols
 import mihon.icons.sy.materialsymbols.automirroredrounded.CallMerge
@@ -143,6 +144,9 @@ fun FavouritesTab() {
                             )
                         },
                     )
+                }
+                item {
+                    TagCloudPreview(onOpen = { navigator.push(TagCloudRoute) })
                 }
             }
         }
@@ -249,6 +253,20 @@ private fun TagGraphPreview(
 }
 
 private const val graphPreviewCount = 3
+
+@Composable
+private fun TagCloudPreview(onOpen: () -> Unit) {
+    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+        ListItem(
+            headlineContent = { Text(stringResource(SYMR.strings.favourites_tag_cloud)) },
+            supportingContent = { Text(stringResource(SYMR.strings.favourites_tag_cloud_summary)) },
+            leadingContent = { Icon(MaterialSymbols.Rounded.Explore, contentDescription = null) },
+            trailingContent = { Icon(MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null) },
+            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+            modifier = Modifier.clickable(role = Role.Button, onClick = onOpen),
+        )
+    }
+}
 
 @Composable
 private fun PreviewRow(kind: FavouritesKind, preview: String = "", onClick: () -> Unit) {

@@ -46,4 +46,7 @@ class FavouritesPreferences(private val preferenceStore: PreferenceStore) {
 
     fun tagGraphFavouritesOnly(): Preference<Boolean> =
         preferenceStore.getBoolean("favourites_tag_graph_only_favourites", true)
+
+    fun tagCloudFavouritesOnly(): Preference<Boolean> =
+        preferenceStore.getBoolean("favourites_tag_cloud_only_favourites", true)
 }

@@ -21,18 +21,16 @@ import tachiyomi.domain.manga.model.Manga
 @SingleIn(AppScope::class)
 class LibraryPreferences private constructor(
     private val preferenceStore: PreferenceStore,
-    private val favouritesMode: Boolean?,
+    private val listPrefix: String?,
 ) {
     @Inject
     constructor(preferenceStore: PreferenceStore) : this(preferenceStore, null)
 
-    fun forFavourites(frequent: Boolean) = LibraryPreferences(preferenceStore, frequent)
+    fun forFavourites(frequent: Boolean) = LibraryPreferences(preferenceStore, if (frequent) "frequent_" else "favourites_")
 
-    private fun listKey(key: String) = when (favouritesMode) {
-        true -> "frequent_$key"
-        false -> "favourites_$key"
-        null -> key
-    }
+    fun forCloud() = LibraryPreferences(preferenceStore, "cloud_")
+
+    private fun listKey(key: String) = listPrefix?.let { "$it$key" } ?: key
     // SY <--
 
     // SY -->
@@ -64,7 +62,7 @@ class LibraryPreferences private constructor(
 
     val displayMode: Preference<LibraryDisplayMode> = preferenceStore.getObjectFromString(
         /* SY --> */ listKey("pref_display_mode_library") /* SY <-- */,
-        /* SY --> */ if (favouritesMode == null) LibraryDisplayMode.default else LibraryDisplayMode.List, /* SY <-- */
+        /* SY --> */ if (listPrefix == null) LibraryDisplayMode.default else LibraryDisplayMode.List, /* SY <-- */
         LibraryDisplayMode.Serializer::serialize,
         LibraryDisplayMode.Serializer::deserialize,
     )
@@ -72,10 +70,10 @@ class LibraryPreferences private constructor(
     val sortingMode: Preference<LibrarySort> = preferenceStore.getObjectFromString(
         /* SY --> */ listKey("library_sorting_mode") /* SY <-- */,
         // SY -->
-        if (favouritesMode == true) {
-            LibrarySort(LibrarySort.Type.ReadingFrequency, LibrarySort.Direction.Descending)
-        } else {
-            LibrarySort.default
+        when (listPrefix) {
+            "frequent_" -> LibrarySort(LibrarySort.Type.ReadingFrequency, LibrarySort.Direction.Descending)
+            "cloud_" -> LibrarySort(LibrarySort.Type.TagSpecificity, LibrarySort.Direction.Descending)
+            else -> LibrarySort.default
         },
         // SY <--
         LibrarySort.Serializer::serialize,

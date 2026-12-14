@@ -36,6 +36,7 @@ data class LibrarySort(
         // SY -->
         data object TagList : Type(0b00100100)
         data object ReadingFrequency : Type(0b00101000)
+        data object TagSpecificity : Type(0b00101100)
         // SY <--
 
         companion object {
@@ -87,6 +88,7 @@ data class LibrarySort(
                 // SY -->
                 Type.TagList,
                 Type.ReadingFrequency,
+                Type.TagSpecificity,
                 // SY <--
             )
         }
@@ -119,6 +121,7 @@ data class LibrarySort(
                     // SY -->
                     "TAG_LIST" -> Type.TagList
                     "READING_FREQUENCY" -> Type.ReadingFrequency
+                    "TAG_SPECIFICITY" -> Type.TagSpecificity
                     // SY <--
                     else -> Type.Alphabetical
                 }
@@ -145,6 +148,7 @@ data class LibrarySort(
             // SY -->
             Type.TagList -> "TAG_LIST"
             Type.ReadingFrequency -> "READING_FREQUENCY"
+            Type.TagSpecificity -> "TAG_SPECIFICITY"
             // SY <--
         }
         val direction = if (direction == Direction.Ascending) "ASCENDING" else "DESCENDING"

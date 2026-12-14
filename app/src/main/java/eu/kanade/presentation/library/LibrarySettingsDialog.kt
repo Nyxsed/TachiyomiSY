@@ -243,7 +243,7 @@ private fun ColumnScope.SortPage(
     }.collectAsState(initial = viewModel.libraryPreferences.sortTagsForLibrary.get().isNotEmpty())
     // SY <--
 
-    val options = remember(trackers.isEmpty()/* SY --> */, hasSortTags/* SY <-- */) {
+    val options = remember(trackers.isEmpty()/* SY --> */, hasSortTags, viewModel.isCollection/* SY <-- */) {
         val trackerMeanPair = if (trackers.isNotEmpty()) {
             MR.strings.action_sort_tracker_score to LibrarySort.Type.TrackerMean
         } else {
@@ -252,6 +252,11 @@ private fun ColumnScope.SortPage(
         // SY -->
         val tagSortPair = if (hasSortTags) {
             SYMR.strings.tag_sorting to LibrarySort.Type.TagList
+        } else {
+            null
+        }
+        val specificityPair = if (viewModel.isCollection) {
+            SYMR.strings.favourites_sort_specificity to LibrarySort.Type.TagSpecificity
         } else {
             null
         }
@@ -269,6 +274,7 @@ private fun ColumnScope.SortPage(
             // SY -->
             tagSortPair,
             SYMR.strings.favourites_sort_frequency to LibrarySort.Type.ReadingFrequency,
+            specificityPair,
             // SY <--
             MR.strings.action_sort_random to LibrarySort.Type.Random,
         )
@@ -297,7 +303,10 @@ private fun ColumnScope.SortPage(
                     } else {
                         LibrarySort.Direction.Descending
                     }
-                    /* SY --> */ mode == LibrarySort.Type.ReadingFrequency -> LibrarySort.Direction.Descending /* SY <-- */
+                    // SY -->
+                    mode == LibrarySort.Type.ReadingFrequency || mode == LibrarySort.Type.TagSpecificity ->
+                        LibrarySort.Direction.Descending
+                    // SY <--
                     else -> if (sortDescending) {
                         LibrarySort.Direction.Descending
                     } else {

@@ -13,6 +13,7 @@ import dev.zacsweers.metrox.viewmodel.ManualViewModelAssistedFactoryKey
 import eu.kanade.core.preference.asState
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.data.track.TrackerManager
+import eu.kanade.tachiyomi.ui.favourites.FavouritesTitlesRoute
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -38,7 +39,7 @@ class LibrarySettingsViewModel(
     /* SY --> */
     defaultLibraryPreferences /* SY <-- */: LibraryPreferences,
     /* SY --> */
-    @Assisted val frequent: Boolean?, /* SY <-- */
+    @Assisted val collection: FavouritesTitlesRoute?, /* SY <-- */
     private val setDisplayMode: SetDisplayMode,
     private val setSortModeForCategory: SetSortModeForCategory,
     trackerManager: TrackerManager,
@@ -49,11 +50,17 @@ class LibrarySettingsViewModel(
     @ManualViewModelAssistedFactoryKey
     @ContributesIntoMap(AppScope::class)
     interface Factory : ManualViewModelAssistedFactory {
-        fun create(frequent: Boolean?): LibrarySettingsViewModel
+        fun create(collection: FavouritesTitlesRoute?): LibrarySettingsViewModel
     }
 
-    val libraryPreferences = frequent?.let(defaultLibraryPreferences::forFavourites) ?: defaultLibraryPreferences
-    val isCollection = frequent != null
+    val libraryPreferences = collection?.let {
+        if (it.anyTags.isNotEmpty()) {
+            defaultLibraryPreferences.forCloud()
+        } else {
+            defaultLibraryPreferences.forFavourites(it.list.frequent)
+        }
+    } ?: defaultLibraryPreferences
+    val isCollection = collection != null
     // SY <--
 
     val trackersFlow = trackerManager.loggedInTrackersFlow()

@@ -182,8 +182,13 @@ class LibraryViewModel(
         fun create(collection: FavouritesTitlesRoute?): LibraryViewModel
     }
 
-    private val libraryPreferences = collection?.let { defaultLibraryPreferences.forFavourites(it.list.frequent) }
-        ?: defaultLibraryPreferences
+    private val libraryPreferences = collection?.let {
+        if (it.anyTags.isNotEmpty()) {
+            defaultLibraryPreferences.forCloud()
+        } else {
+            defaultLibraryPreferences.forFavourites(it.list.frequent)
+        }
+    } ?: defaultLibraryPreferences
     // SY <--
 
     private val subscriberGate = SubscriberGate()
@@ -612,6 +617,7 @@ class LibraryViewModel(
                 }
                 // SY -->
                 LibrarySort.Type.ReadingFrequency -> manga1.readingVisits.compareTo(manga2.readingVisits)
+                LibrarySort.Type.TagSpecificity -> manga1.tagSpecificity.compareTo(manga2.tagSpecificity)
 
                 LibrarySort.Type.TagList -> {
                     val manga1IndexOfTag = listOfTags.indexOfFirst {
@@ -698,18 +704,20 @@ class LibraryViewModel(
             getLibraryManga.subscribe(),
             getLibraryItemPreferencesFlow(),
             downloadCache.changes.pausedWhileUnsubscribed(),
-            /* SY --> */ favouritesRepository.observe(), /* SY <-- */
-        ) { allManga, preferences, _, /* SY --> */ snapshot /* SY <-- */ ->
+            /* SY --> */ favouritesRepository.observe(),
+            libraryPreferences.tagAliases().changes(), /* SY <-- */
+        ) { allManga, preferences, _, /* SY --> */ snapshot, aliases /* SY <-- */ ->
             // SY -->
             val stats = snapshot.manga.associateBy { it.source_id to it.manga_url }
-            val libraryManga = if (collection == null) {
+            val favouritesData = collection?.let { FavouritesData(allManga.map { it.manga }, snapshot, aliases) }
+            val libraryManga = if (favouritesData == null) {
                 allManga
             } else {
-                val collectionIds = FavouritesData(allManga.map { it.manga }, snapshot)
-                    .titles(collection)
+                val collectionIds = favouritesData.titles(collection)
                     .mapTo(mutableSetOf()) { it.manga.id }
                 allManga.fastFilter { it.id in collectionIds }
             }
+            val tagSpecificities = favouritesData?.tagSpecificities().orEmpty()
             // SY <--
             val sources = libraryManga
                 .mapTo(mutableSetOf()) { it.manga.source }
@@ -740,6 +748,7 @@ class LibraryViewModel(
                     downloadCount = downloadCount,
                     starred = entry?.starred == true,
                     readingVisits = entry?.visits ?: 0,
+                    tagSpecificity = tagSpecificities[manga.manga.id] ?: 0.0,
                     cacheCoverOnly = collection != null,
                     // SY <--
                     unreadCount = manga.unreadCount,

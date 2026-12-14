@@ -98,7 +98,7 @@ fun LibraryTab(
     // SY -->
     val viewModel = assistedMetroViewModel<LibraryViewModel, LibraryViewModel.Factory> { create(collection) }
     val settingsViewModel = assistedMetroViewModel<LibrarySettingsViewModel, LibrarySettingsViewModel.Factory> {
-        create(collection?.list?.frequent)
+        create(collection)
     }
     // SY <--
     val state by viewModel.state.collectAsStateWithLifecycle()
