@@ -65,6 +65,12 @@ enum class FavouritesDisplay {
     PREVIEWS,
 }
 
+enum class TagMergeSort(val defaultDescending: Boolean = false) {
+    RELEVANCE,
+    NAME,
+    SHARED(defaultDescending = true),
+}
+
 /** Tags and authors differing only by case are the same label, stored and shown in lower case. */
 internal fun canonicalLabelName(name: String): String = name.trim().lowercase()
 
@@ -121,6 +127,14 @@ internal data class FavouritesTagGraphEntry(
     val count: Int get() = manga.size
 }
 
+internal data class FavouritesTagGraph(
+    val graph: SavedTagGraph,
+    /** Titles matching the graph nodes. */
+    val manga: List<FavouritesManga>,
+) {
+    val count: Int get() = manga.size
+}
+
 /** Two tags that look like one tag, either by name or by the titles they carry. */
 internal data class TagMergeSuggestion(val first: String, val second: String, val shared: Int) {
     val key: String get() = tagPairKey(first, second)
@@ -167,6 +181,11 @@ internal class FavouritesData(
     val starredManga = manga.filter { it.starred }
     val frequentManga = manga.filter { it.visits > 0 }.sortedByDescending { it.visits }
     val graphs: List<SavedTagGraph> = snapshot.graphs
+
+    /** The graphs opened for browsing their titles most often, for the Favourites tab. */
+    fun topGraphs(count: Int): List<SavedTagGraph> = graphs
+        .sortedWith(compareByDescending<SavedTagGraph> { it.visits }.thenBy { it.name.lowercase() })
+        .take(count)
 
     fun labels(
         kind: FavouritesKind,
@@ -345,6 +364,24 @@ internal class FavouritesData(
         val excludedIds = nodes.filter { it.excluded }
             .flatMapTo(mutableSetOf()) { nodeManga(it).map { title -> title.manga.id } }
         return if (excludedIds.isEmpty()) matches else matches.filterNot { it.manga.id in excludedIds }
+    }
+
+    /** Saved graphs with the titles each one matches, ordered for the graphs list. */
+    fun sortedGraphs(
+        sort: FavouritesSort = FavouritesSort.NAME,
+        descending: Boolean = false,
+        randomSeed: Int = 0,
+    ): List<FavouritesTagGraph> {
+        val random = Random(randomSeed)
+        val entries = graphs.map { FavouritesTagGraph(it, tagGraphManga(it.nodes)) }
+        return when (sort) {
+            FavouritesSort.NAME ->
+                entries.sortedBy { it.graph.name.lowercase() }.let { if (descending) it.reversed() else it }
+            FavouritesSort.MANGA_COUNT ->
+                entries.sortedWith(compareBy<FavouritesTagGraph> { it.count }.thenBy { it.graph.name.lowercase() })
+                    .let { if (descending) it.reversed() else it }
+            FavouritesSort.RANDOM -> entries.shuffled(random)
+        }
     }
 
     private fun nodeManga(node: TagGraphNode): List<FavouritesManga> {

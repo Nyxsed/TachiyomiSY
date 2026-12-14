@@ -1,9 +1,11 @@
 package eu.kanade.tachiyomi.ui.favourites
 
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
@@ -13,20 +15,30 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import eu.kanade.presentation.components.AppBar
+import eu.kanade.presentation.components.SearchToolbar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import mihon.app.di.appGraph
 import mihon.core.navigation.LocalNavigator
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.automirroredrounded.ArrowBack
+import mihon.icons.materialsymbols.automirroredrounded.ArrowForward
+import mihon.icons.materialsymbols.automirroredrounded.Sort
+import mihon.icons.materialsymbols.rounded.Check
 import mihon.icons.materialsymbols.rounded.DeleteSweep
+import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
+import tachiyomi.presentation.core.components.BaseSortItem
+import tachiyomi.presentation.core.components.SortItem
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
@@ -42,16 +54,47 @@ fun TagMergesScreen() {
     val navigator = LocalNavigator.current
     val graph = context.appGraph
     val libraryPreferences = graph.libraryPreferences
+    val preferences = graph.favouritesPreferences
     val dismissed by remember(libraryPreferences) { libraryPreferences.dismissedTagMerges() }.collectAsState()
+    val sort by remember(preferences) { preferences.tagMergeSort() }.collectAsState()
+    val descending by remember(preferences, sort) { preferences.tagMergeSortDescending(sort) }.collectAsState()
     val suggestions by produceState(initialValue = null as List<TagMergeSuggestion>?, data, dismissed) {
         value = withContext(Dispatchers.Default) { data?.tagMergeSuggestions(dismissed) }
+    }
+    var searchQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val query = searchQuery.orEmpty().trim()
+    val visible = remember(suggestions, sort, descending, query) {
+        val ordered = suggestions.orEmpty().let { list ->
+            when (sort) {
+                TagMergeSort.RELEVANCE -> list
+                TagMergeSort.NAME ->
+                    list
+                        .sortedWith(compareBy({ it.first }, { it.second }))
+                        .let { if (descending) it.reversed() else it }
+                TagMergeSort.SHARED ->
+                    list
+                        .sortedBy { it.shared }
+                        .let { if (descending) it.reversed() else it }
+            }
+        }
+        if (query.isEmpty()) {
+            ordered
+        } else {
+            ordered.filter {
+                it.first.contains(query, ignoreCase = true) || it.second.contains(query, ignoreCase = true)
+            }
+        }
     }
 
     Scaffold(
         topBar = {
-            AppBar(
-                title = stringResource(SYMR.strings.favourites_merges),
+            SearchToolbar(
+                searchQuery = searchQuery,
+                onChangeSearchQuery = { searchQuery = it },
+                titleContent = { Text(stringResource(SYMR.strings.favourites_merges)) },
                 navigateUp = navigator::pop,
+                searchEnabled = true,
                 actions = {
                     if (dismissed.isNotEmpty()) {
                         IconButton(
@@ -65,20 +108,31 @@ fun TagMergesScreen() {
                             )
                         }
                     }
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(
+                            MaterialSymbols.AutoMirroredRounded.Sort,
+                            contentDescription = stringResource(MR.strings.action_sort),
+                        )
+                    }
                 },
             )
         },
     ) { padding ->
-        val scan = suggestions
         when {
-            data == null || scan == null -> LoadingScreen(Modifier.padding(padding))
-            scan.isEmpty() -> Text(
-                stringResource(SYMR.strings.favourites_merges_empty),
+            data == null || suggestions == null -> LoadingScreen(Modifier.padding(padding))
+            visible.isEmpty() -> Text(
+                stringResource(
+                    if (suggestions.isNullOrEmpty()) {
+                        SYMR.strings.favourites_merges_empty
+                    } else {
+                        SYMR.strings.favourites_no_matches
+                    },
+                ),
                 modifier = Modifier.padding(padding).padding(16.dp),
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             else -> LazyColumn(Modifier.padding(padding)) {
-                items(scan, key = { it.key }) { suggestion ->
+                items(visible, key = { it.key }) { suggestion ->
                     ListItem(
                         headlineContent = {
                             Text(stringResource(SYMR.strings.favourites_merge_pair, suggestion.first, suggestion.second))
@@ -94,14 +148,35 @@ fun TagMergesScreen() {
                         },
                         trailingContent = {
                             Row {
-                                TextButton(
+                                IconButton(
+                                    onClick = {
+                                        graph.appScope.launch(Dispatchers.IO) {
+                                            libraryPreferences.mergeTags(suggestion.second, suggestion.first)
+                                        }
+                                    },
+                                ) {
+                                    Icon(
+                                        MaterialSymbols.AutoMirroredRounded.ArrowBack,
+                                        contentDescription = stringResource(
+                                            SYMR.strings.favourites_merges_into,
+                                            suggestion.first,
+                                        ),
+                                    )
+                                }
+                                IconButton(
                                     onClick = {
                                         graph.appScope.launch(Dispatchers.IO) {
                                             libraryPreferences.mergeTags(suggestion.first, suggestion.second)
                                         }
                                     },
                                 ) {
-                                    Text(stringResource(SYMR.strings.merge))
+                                    Icon(
+                                        MaterialSymbols.AutoMirroredRounded.ArrowForward,
+                                        contentDescription = stringResource(
+                                            SYMR.strings.favourites_merges_into,
+                                            suggestion.second,
+                                        ),
+                                    )
                                 }
                                 TextButton(
                                     onClick = {
@@ -119,4 +194,60 @@ fun TagMergesScreen() {
             }
         }
     }
+
+    if (showSettings) {
+        TagMergeSortDialog(
+            sort = sort,
+            descending = descending,
+            onSortSelected = { mode ->
+                graph.appScope.launch(Dispatchers.IO) { preferences.tagMergeSort().set(mode) }
+            },
+            onDirectionToggled = {
+                graph.appScope.launch(Dispatchers.IO) {
+                    preferences.tagMergeSortDescending(sort).set(!descending)
+                }
+            },
+            onDismissRequest = { showSettings = false },
+        )
+    }
+}
+
+@Composable
+private fun TagMergeSortDialog(
+    sort: TagMergeSort,
+    descending: Boolean,
+    onSortSelected: (TagMergeSort) -> Unit,
+    onDirectionToggled: () -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text(stringResource(MR.strings.action_sort)) },
+        text = {
+            Column {
+                BaseSortItem(
+                    label = stringResource(SYMR.strings.favourites_merges_sort_relevance),
+                    icon = MaterialSymbols.Rounded.Check.takeIf { sort == TagMergeSort.RELEVANCE },
+                    onClick = { onSortSelected(TagMergeSort.RELEVANCE) },
+                )
+                SortItem(
+                    label = stringResource(MR.strings.action_sort_alpha),
+                    sortDescending = descending.takeIf { sort == TagMergeSort.NAME },
+                    onClick = {
+                        if (sort == TagMergeSort.NAME) onDirectionToggled() else onSortSelected(TagMergeSort.NAME)
+                    },
+                )
+                SortItem(
+                    label = stringResource(SYMR.strings.favourites_merges_sort_shared),
+                    sortDescending = descending.takeIf { sort == TagMergeSort.SHARED },
+                    onClick = {
+                        if (sort == TagMergeSort.SHARED) onDirectionToggled() else onSortSelected(TagMergeSort.SHARED)
+                    },
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismissRequest) { Text(stringResource(MR.strings.action_close)) }
+        },
+    )
 }

@@ -97,7 +97,10 @@ class FavouritesRepository(private val database: Database) {
         absorbedGroupIds.chunked(500).forEach { queries.deleteGroups(kind, it) }
     }
 
-    suspend fun resetVisits() = queries.resetVisits()
+    suspend fun resetVisits() = database.transaction {
+        queries.resetVisits()
+        queries.resetGraphVisits()
+    }
 
     /**
      * Rewrites labels saved before names were case-folded: spellings differing only by case become one name,
@@ -145,6 +148,8 @@ class FavouritesRepository(private val database: Database) {
         queries.deleteGraphNodes(id)
         queries.deleteGraph(id)
     }
+
+    suspend fun recordGraphVisit(id: String) = queries.recordGraphVisit(id)
 
     suspend fun snapshot() = database.transactionWithResult {
         Snapshot(
@@ -227,6 +232,7 @@ private fun toGraphs(
             nodes = nodesByGraph[graph.id].orEmpty().map {
                 TagGraphNode(it.name, it.group_id.ifEmpty { null }, it.excluded)
             },
+            visits = graph.visits,
         )
     }
 }

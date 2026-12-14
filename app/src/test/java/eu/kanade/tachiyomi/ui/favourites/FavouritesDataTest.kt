@@ -6,6 +6,7 @@ import tachiyomi.data.Favourites_manga
 import tachiyomi.data.manga.FavouritesRepository
 import tachiyomi.data.manga.FavouritesRepository.Label
 import tachiyomi.data.manga.FavouritesRepository.Member
+import tachiyomi.domain.library.model.SavedTagGraph
 import tachiyomi.domain.library.model.TagGraphNode
 import tachiyomi.domain.manga.model.Manga
 
@@ -325,5 +326,52 @@ class FavouritesDataTest {
         names(FavouritesSort.MANGA_COUNT, true) shouldBe listOf("Merged", "Drama group", "action")
         data.labels(FavouritesKind.TAGS, frequent = false, sort = FavouritesSort.RANDOM, randomSeed = 7)
             .map { it.name }.toSet() shouldBe setOf("Drama group", "Merged", "action")
+    }
+
+    @Test
+    fun `saved graphs sort by name or manga count and carry their matching titles`() {
+        val library = listOf(
+            listOf("Action"),
+            listOf("Action", "Comedy"),
+            listOf("Drama"),
+        ).mapIndexed { index, tags ->
+            Manga.create().copy(id = index + 1L, ogTitle = "Title ${index + 1}", ogGenre = tags)
+        }
+        val data = FavouritesData(
+            library = library,
+            snapshot = FavouritesRepository.Snapshot(
+                emptyList(),
+                emptyList(),
+                listOf(
+                    SavedTagGraph("drama", "Drama", nodes = listOf(TagGraphNode("drama"))),
+                    SavedTagGraph("action", "Action", nodes = listOf(TagGraphNode("action"))),
+                ),
+            ),
+        )
+
+        data.sortedGraphs(FavouritesSort.NAME).map { it.graph.name } shouldBe listOf("Action", "Drama")
+        data.sortedGraphs(FavouritesSort.NAME, descending = true).map { it.graph.name } shouldBe listOf("Drama", "Action")
+        data.sortedGraphs(FavouritesSort.MANGA_COUNT).map { it.graph.name } shouldBe listOf("Drama", "Action")
+        data.sortedGraphs(FavouritesSort.MANGA_COUNT, descending = true).map { it.graph.name } shouldBe listOf("Action", "Drama")
+        data.sortedGraphs(FavouritesSort.NAME).first().manga.size shouldBe 2
+    }
+
+    @Test
+    fun `the most opened graphs come first for the favourites tab`() {
+        val data = FavouritesData(
+            library = emptyList(),
+            snapshot = FavouritesRepository.Snapshot(
+                emptyList(),
+                emptyList(),
+                listOf(
+                    SavedTagGraph("action", "Action", visits = 2),
+                    SavedTagGraph("comedy", "Comedy", visits = 9),
+                    SavedTagGraph("drama", "Drama", visits = 2),
+                ),
+            ),
+        )
+
+        data.topGraphs(2).map { it.name } shouldBe listOf("Comedy", "Action")
+        data.topGraphs(3).map { it.name } shouldBe listOf("Comedy", "Action", "Drama")
     }
 }

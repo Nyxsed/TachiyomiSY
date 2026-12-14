@@ -15,4 +15,6 @@ data class SavedTagGraph(
     val name: String,
     val favouritesOnly: Boolean = true,
     val nodes: List<TagGraphNode> = emptyList(),
+    /** How often the graph was opened to browse its titles, which picks the ones shown on the Favourites tab. */
+    val visits: Long = 0,
 )

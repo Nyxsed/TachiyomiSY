@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.source.repository.SourcePagingSource
 import java.math.BigInteger
+import kotlin.time.Instant
 
 /**
  * SY-specific file
@@ -17,57 +18,129 @@ import java.math.BigInteger
 class NewOnlyPagingSourceTest {
 
     @Test
-    fun `reverses all matching pages and stops at the first library title`() = runTest {
+    fun `shows everything above the title added last across pages`() = runTest {
         val latest = LatestSource(
             mapOf(
-                null to page(81, "/g/12/token", "/g/4/token"),
-                81L to page(132, "/g/11/token", "/g/8/token", "/g/5/token", "/g/13/token"),
+                null to page(81, "/g/40/token", "/g/30/token"),
+                81L to page(132, "/g/25/token", "/g/10/token", "/g/20/token"),
+                132L to page(null, "/g/15/token", "/g/5/token"),
             ),
         )
         val source = NewOnlyPagingSource({ latest }) {
-            listOf(manga("/g/9/token"), manga("/g/6/token"), manga("/g/5/token"))
+            listOf(favorite("/g/10/token", addedAt = 2_000), favorite("/g/30/token", addedAt = 1_000))
         }
 
-        val page = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
+        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
 
-        page.data.map { it.first.url } shouldBe listOf("/g/11/token", "/g/12/token")
-        page.nextKey shouldBe null
+        result.data.map { it.first.url } shouldBe
+            listOf("/g/15/token", "/g/20/token", "/g/25/token", "/g/30/token", "/g/40/token")
+        result.nextKey shouldBe null
+        latest.requestedKeys shouldBe listOf(null, 81L, 132L)
+    }
+
+    @Test
+    fun `does not stop at a favorite updated after the last library addition`() = runTest {
+        val latest = LatestSource(
+            mapOf(
+                null to page(81, "/g/50/token", "/g/90/token", "/g/100/token"),
+                81L to page(null, "/g/5/token", "/g/7/token"),
+            ),
+        )
+        val source = NewOnlyPagingSource({ latest }) {
+            listOf(favorite("/g/100/token", addedAt = 3_000), favorite("/g/50/token", addedAt = 1_000))
+        }
+
+        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
+
+        result.data.map { it.first.url } shouldBe listOf("/g/90/token", "/g/50/token")
         latest.requestedKeys shouldBe listOf(null, 81L)
     }
 
     @Test
-    fun `stops at the first library title in latest order when IDs are opaque`() = runTest {
+    fun `keeps titles that fell below the anchor and stops once a page has none`() = runTest {
         val latest = LatestSource(
             mapOf(
-                null to page(81, "/manga/newest"),
-                81L to page(132, "/manga/second", "/manga/first-favorite", "/manga/older"),
+                null to page(81, "/g/10/token"),
+                81L to page(132, "/g/30/token", "/g/3/token"),
+                132L to page(null, "/g/2/token", "/g/4/token"),
             ),
         )
-        val source = NewOnlyPagingSource({ latest }) {
-            listOf(manga("/manga/second-favorite"), manga("/manga/first-favorite"))
-        }
+        val source = NewOnlyPagingSource({ latest }) { listOf(favorite("/g/10/token", addedAt = 2_000)) }
 
-        val page = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
+        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
 
-        page.data.map { it.first.url } shouldBe listOf("/manga/second", "/manga/newest")
-        page.nextKey shouldBe null
-        latest.requestedKeys shouldBe listOf(null, 81L)
+        result.data.map { it.first.url } shouldBe listOf("/g/30/token")
+        latest.requestedKeys shouldBe listOf(null, 81L, 132L)
     }
 
     @Test
-    fun `compares UUIDs as unsigned values and ignores their letter case`() = runTest {
-        val lower = "/manga/7fffffff-0000-4000-8000-000000000000"
-        val equal = "/manga/8000000a-0000-4000-8000-000000000000"
-        val higher = "/manga/8000000b-0000-4000-8000-000000000000"
-        val latest = LatestSource(mapOf(null to page(null, equal, higher, lower)))
+    fun `picks the anchor by the library addition time, not by feed order`() = runTest {
+        val latest = LatestSource(
+            mapOf(
+                null to page(81, "/g/20/token", "/g/15/token", "/g/10/token", "/g/30/token"),
+                81L to page(null, "/g/4/token"),
+            ),
+        )
         val source = NewOnlyPagingSource({ latest }) {
-            listOf(manga("/manga/8000000A-0000-4000-8000-000000000000"))
+            listOf(favorite("/g/20/token", addedAt = 1_000), favorite("/g/10/token", addedAt = 5_000))
         }
 
-        val page = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
+        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
 
-        page.data.map { it.first.url } shouldBe listOf(higher)
-        page.nextKey shouldBe null
+        result.data.map { it.first.url } shouldBe listOf("/g/30/token", "/g/15/token", "/g/20/token")
+    }
+
+    @Test
+    fun `reads at most twenty pages when the anchor is not in the feed`() = runTest {
+        val latest = LatestSource { key -> page((key ?: 1) + 1, "/g/${900 + (key ?: 1)}/token") }
+        val source = NewOnlyPagingSource({ latest }) { listOf(favorite("/g/10/token", addedAt = 1_000)) }
+
+        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
+
+        result.data.size shouldBe 20
+        latest.requestedKeys.size shouldBe 20
+    }
+
+    @Test
+    fun `keeps only titles created after an anchor that has left the feed`() = runTest {
+        val latest = LatestSource(mapOf(null to page(null, "/g/70/token", "/g/30/token", "/g/20/token")))
+        val source = NewOnlyPagingSource({ latest }) { listOf(favorite("/g/50/token", addedAt = 1_000)) }
+
+        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
+
+        result.data.map { it.first.url } shouldBe listOf("/g/70/token")
+        latest.requestedKeys shouldBe listOf(null)
+    }
+
+    @Test
+    fun `matches uuid titles by position only`() = runTest {
+        val anchor = "/manga/00000000-0000-4000-8000-000000000001"
+        val latest = LatestSource(
+            mapOf(
+                null to page(
+                    81,
+                    "/manga/00000000-0000-4000-8000-000000000002",
+                    anchor,
+                    "/manga/00000000-0000-4000-8000-000000000003",
+                ),
+            ),
+        )
+        val source = NewOnlyPagingSource({ latest }) { listOf(favorite(anchor, addedAt = 1_000)) }
+
+        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
+
+        result.data.map { it.first.url } shouldBe listOf("/manga/00000000-0000-4000-8000-000000000002")
+        latest.requestedKeys shouldBe listOf(null)
+    }
+
+    @Test
+    fun `recognizes the anchor by its source id when the feed spells the url differently`() = runTest {
+        val latest = LatestSource(mapOf(null to page(null, "/g/5/token", "/g/10/token/")))
+        val source = NewOnlyPagingSource({ latest }) { listOf(favorite("/g/10/token", addedAt = 1_000)) }
+
+        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
+
+        result.data.map { it.first.url } shouldBe listOf("/g/5/token")
     }
 
     @Test
@@ -82,15 +155,6 @@ class NewOnlyPagingSourceTest {
     }
 
     @Test
-    fun `a favorite at the top ends pagination with no results`() = runTest {
-        val latest = LatestSource(mapOf(null to page(81, "/g/10/token", "/g/9/token")))
-        val source = NewOnlyPagingSource({ latest }) { listOf(manga("/g/10/token")) }
-
-        source.load(LoadParams.Refresh(null, 20, false)) shouldBe page(null)
-        latest.requestedKeys shouldBe listOf(null)
-    }
-
-    @Test
     fun `an empty last source page finishes the reversed list`() = runTest {
         val latest = LatestSource(
             mapOf(
@@ -98,7 +162,7 @@ class NewOnlyPagingSourceTest {
                 81L to LoadResult.Error(NoResultsException()),
             ),
         )
-        val source = NewOnlyPagingSource({ latest }) { listOf(manga("/g/7/token")) }
+        val source = NewOnlyPagingSource({ latest }) { listOf(favorite("/g/7/token", addedAt = 1_000)) }
 
         source.load(LoadParams.Refresh(null, 20, false)) shouldBe page(null, "/g/9/token", "/g/10/token")
     }
@@ -113,6 +177,10 @@ class NewOnlyPagingSourceTest {
 
     private fun manga(url: String) = Manga.create().copy(url = url)
 
+    private fun favorite(url: String, addedAt: Long) = manga(url).copy(
+        favoriteAt = Instant.fromEpochMilliseconds(addedAt),
+    )
+
     private fun page(next: Long?, vararg urls: String): LoadResult.Page<Long, Pair<Manga, RaisedSearchMetadata?>> {
         return LoadResult.Page(urls.map { manga(it) to null }, prevKey = null, nextKey = next)
     }
@@ -120,13 +188,18 @@ class NewOnlyPagingSourceTest {
     private class LatestSource(
         private val pages: Map<Long?, LoadResult<Long, Pair<Manga, RaisedSearchMetadata?>>>,
     ) : SourcePagingSource() {
+        constructor(nextPage: (Long?) -> LoadResult<Long, Pair<Manga, RaisedSearchMetadata?>>) : this(emptyMap()) {
+            generate = nextPage
+        }
+
         val requestedKeys = mutableListOf<Long?>()
+        private var generate: ((Long?) -> LoadResult<Long, Pair<Manga, RaisedSearchMetadata?>>)? = null
 
         override fun getRefreshKey(state: PagingState<Long, Pair<Manga, RaisedSearchMetadata?>>): Long? = null
 
         override suspend fun load(params: LoadParams<Long>): LoadResult<Long, Pair<Manga, RaisedSearchMetadata?>> {
             requestedKeys += params.key
-            return pages.getValue(params.key)
+            return generate?.invoke(params.key) ?: pages.getValue(params.key)
         }
     }
 }

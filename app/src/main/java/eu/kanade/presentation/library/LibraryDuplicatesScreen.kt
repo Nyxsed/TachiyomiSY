@@ -440,23 +440,34 @@ private fun DuplicateTitle(
         MangaCover.Book(title.cachedCoverPath?.let(::File), modifier = Modifier.width(40.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(title.name, style = MaterialTheme.typography.bodyLarge, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(sourceLabel, style = MaterialTheme.typography.bodySmall)
-        }
-        if (title.starred) {
-            Icon(
-                imageVector = SYMaterialSymbols.RoundedFilled.Star,
-                contentDescription = stringResource(SYMR.strings.favourites_starred),
-                modifier = Modifier.size(16.dp),
-                tint = favouritesGold(),
-            )
-        }
-        if (title.hasDownloads) {
-            Icon(
-                imageVector = MaterialSymbols.Rounded.Download,
-                contentDescription = stringResource(MR.strings.label_downloaded),
-                modifier = Modifier.size(16.dp),
-                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    sourceLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
+                )
+                if (title.starred) {
+                    Icon(
+                        imageVector = SYMaterialSymbols.RoundedFilled.Star,
+                        contentDescription = stringResource(SYMR.strings.favourites_starred),
+                        modifier = Modifier.size(16.dp),
+                        tint = favouritesGold(),
+                    )
+                }
+                if (title.hasDownloads) {
+                    Icon(
+                        imageVector = MaterialSymbols.Rounded.Download,
+                        contentDescription = stringResource(MR.strings.label_downloaded),
+                        modifier = Modifier.size(16.dp),
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
         }
         IconButton(onClick = onRemove) {
             Icon(

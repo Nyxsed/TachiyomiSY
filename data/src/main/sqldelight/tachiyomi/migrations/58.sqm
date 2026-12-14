@@ -1,0 +1,3 @@
+-- SY-specific file
+
+ALTER TABLE favourites_tag_graph ADD COLUMN visits INTEGER NOT NULL DEFAULT 0;

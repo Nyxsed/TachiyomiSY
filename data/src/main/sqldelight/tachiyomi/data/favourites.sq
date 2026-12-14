@@ -24,7 +24,8 @@ CREATE TABLE favourites_label (
 CREATE TABLE favourites_tag_graph (
     id TEXT NOT NULL PRIMARY KEY,
     name TEXT NOT NULL,
-    favourites_only INTEGER AS Boolean NOT NULL DEFAULT 1
+    favourites_only INTEGER AS Boolean NOT NULL DEFAULT 1,
+    visits INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE favourites_tag_graph_node (
@@ -77,6 +78,9 @@ ON CONFLICT(source_id, manga_url) DO UPDATE SET starred = (favourites_manga.star
 resetVisits:
 UPDATE favourites_manga SET visits = 0;
 
+resetGraphVisits:
+UPDATE favourites_tag_graph SET visits = 0;
+
 restoreManga:
 INSERT INTO favourites_manga (source_id, manga_url, starred, visits)
 VALUES (:sourceId, :url, :starred, :visits)
@@ -125,6 +129,9 @@ ON CONFLICT(id) DO UPDATE SET name = excluded.name, favourites_only = excluded.f
 
 deleteGraph:
 DELETE FROM favourites_tag_graph WHERE id = :id;
+
+recordGraphVisit:
+UPDATE favourites_tag_graph SET visits = visits + 1 WHERE id = :id;
 
 deleteGraphNodes:
 DELETE FROM favourites_tag_graph_node WHERE graph_id = :graphId;

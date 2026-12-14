@@ -1,21 +1,21 @@
 package eu.kanade.tachiyomi.ui.favourites
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,15 +27,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import mihon.app.di.appGraph
 import mihon.core.navigation.LocalNavigator
+import mihon.core.navigation.MangaRoute
 import mihon.icons.materialsymbols.MaterialSymbols
+import mihon.icons.materialsymbols.automirroredrounded.Sort
 import mihon.icons.materialsymbols.rounded.Add
-import mihon.icons.materialsymbols.rounded.Delete
-import tachiyomi.domain.library.model.SavedTagGraph
+import mihon.icons.materialsymbols.rounded.Edit
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.i18n.pluralStringResource
 import tachiyomi.presentation.core.i18n.stringResource
 import tachiyomi.presentation.core.screens.LoadingScreen
+import tachiyomi.presentation.core.util.collectAsState
+import kotlin.random.Random
 
 /**
  * SY-specific file
@@ -47,20 +50,35 @@ fun TagGraphsScreen() {
     val navigator = LocalNavigator.current
     val graph = context.appGraph
     val repository = graph.favouritesRepository
-    var deleting by remember { mutableStateOf<SavedTagGraph?>(null) }
+    val preferences = graph.favouritesPreferences
+    val sort by remember(preferences) { preferences.graphSort() }.collectAsState()
+    val descending by remember(preferences, sort) { preferences.graphSortDescending(sort) }.collectAsState()
+    val randomSeed by remember(preferences) { preferences.graphRandomSeed() }.collectAsState()
+    val display by remember(preferences) { preferences.graphDisplay() }.collectAsState()
+    var showSettings by rememberSaveable { mutableStateOf(false) }
+    val graphs = remember(data, sort, descending, randomSeed) {
+        data?.sortedGraphs(sort, descending, randomSeed).orEmpty()
+    }
 
     Scaffold(
         topBar = {
             AppBar(
                 title = stringResource(SYMR.strings.favourites_tag_graph),
                 navigateUp = navigator::pop,
+                actions = {
+                    IconButton(onClick = { showSettings = true }) {
+                        Icon(
+                            MaterialSymbols.AutoMirroredRounded.Sort,
+                            contentDescription = stringResource(MR.strings.action_sort),
+                        )
+                    }
+                },
             )
         },
     ) { padding ->
         if (data == null) {
             LoadingScreen(Modifier.padding(padding))
         } else {
-            val graphs = data.graphs
             LazyColumn(Modifier.padding(padding)) {
                 item {
                     ListItem(
@@ -78,48 +96,66 @@ fun TagGraphsScreen() {
                         )
                     }
                 }
-                items(graphs, key = { it.id }) { graph ->
-                    val count = remember(data, graph) { data.tagGraphManga(graph.nodes).size }
-                    ListItem(
-                        headlineContent = { Text(graph.name) },
-                        overlineContent = { Text(graph.nodeNames(), maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        supportingContent = {
-                            Text(pluralStringResource(SYMR.plurals.favourites_tag_graph_manga, count, count))
-                        },
-                        trailingContent = {
-                            IconButton(onClick = { deleting = graph }) {
-                                Icon(
-                                    MaterialSymbols.Rounded.Delete,
-                                    contentDescription = stringResource(SYMR.strings.favourites_tag_graph_delete),
+                items(graphs, key = { it.graph.id }) { entry ->
+                    val saved = entry.graph
+                    Column {
+                        ListItem(
+                            headlineContent = { Text(saved.name) },
+                            overlineContent = { Text(saved.nodeNames(), maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                            supportingContent = {
+                                Text(pluralStringResource(SYMR.plurals.favourites_tag_graph_manga, entry.count, entry.count))
+                            },
+                            trailingContent = {
+                                IconButton(onClick = { navigator.push(TagGraphRoute(saved.id)) }) {
+                                    Icon(
+                                        MaterialSymbols.Rounded.Edit,
+                                        contentDescription = stringResource(MR.strings.action_edit),
+                                    )
+                                }
+                            },
+                            modifier = Modifier.clickable(role = Role.Button) {
+                                graph.appScope.launch(Dispatchers.IO) { repository.recordGraphVisit(saved.id) }
+                                navigator.push(
+                                    FavouritesTitlesRoute(
+                                        list = FavouritesListRoute(FavouritesKind.TAGS, frequent = false),
+                                        name = saved.name,
+                                        tagNodes = saved.nodes,
+                                    ),
                                 )
-                            }
-                        },
-                        modifier = Modifier.clickable(role = Role.Button) { navigator.push(TagGraphRoute(graph.id)) },
-                    )
+                            },
+                        )
+                        if (display == FavouritesDisplay.PREVIEWS) {
+                            LabelPreviews(entry.manga.take(3), onOpenManga = { navigator.push(MangaRoute(it)) })
+                        }
+                    }
                 }
             }
         }
     }
 
-    val pending = deleting
-    if (pending != null) {
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text(stringResource(SYMR.strings.favourites_tag_graph_delete)) },
-            text = { Text(pending.name) },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        graph.appScope.launch(Dispatchers.IO) { repository.deleteGraph(pending.id) }
-                        deleting = null
-                    },
-                ) {
-                    Text(stringResource(MR.strings.action_delete))
+    if (showSettings) {
+        FavouritesSettingsDialog(
+            sort = sort,
+            descending = descending,
+            display = display,
+            onSortSelected = { mode ->
+                graph.appScope.launch(Dispatchers.IO) {
+                    preferences.graphSort().set(mode)
+                    if (mode == FavouritesSort.RANDOM) preferences.graphRandomSeed().set(Random.nextInt())
                 }
             },
-            dismissButton = {
-                TextButton(onClick = { deleting = null }) { Text(stringResource(MR.strings.action_cancel)) }
+            onDirectionToggled = {
+                graph.appScope.launch(Dispatchers.IO) {
+                    preferences.graphSortDescending(sort).set(!descending)
+                }
             },
+            onReshuffled = {
+                graph.appScope.launch(Dispatchers.IO) { preferences.graphRandomSeed().set(Random.nextInt()) }
+            },
+            onDisplaySelected = { mode ->
+                graph.appScope.launch(Dispatchers.IO) { preferences.graphDisplay().set(mode) }
+            },
+            onDismissRequest = { showSettings = false },
         )
     }
 }

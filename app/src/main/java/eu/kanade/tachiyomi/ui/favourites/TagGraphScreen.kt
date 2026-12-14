@@ -1,16 +1,16 @@
 package eu.kanade.tachiyomi.ui.favourites
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -52,7 +52,6 @@ import mihon.core.navigation.MangaRoute
 import mihon.icons.materialsymbols.MaterialSymbols
 import mihon.icons.materialsymbols.automirroredrounded.Label
 import mihon.icons.materialsymbols.automirroredrounded.Sort
-import mihon.icons.materialsymbols.rounded.Bookmark
 import mihon.icons.materialsymbols.rounded.BookmarkAdd
 import mihon.icons.materialsymbols.rounded.Check
 import mihon.icons.materialsymbols.rounded.Close
@@ -92,6 +91,8 @@ fun TagGraphScreen(route: TagGraphRoute) {
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showSaveGraph by rememberSaveable { mutableStateOf(false) }
+    var showUnsaved by rememberSaveable { mutableStateOf(false) }
+    var showDelete by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var excludeMode by rememberSaveable { mutableStateOf(false) }
     var selected by rememberSaveable(route.id, stateSaver = tagNodesSaver) {
@@ -105,13 +106,25 @@ fun TagGraphScreen(route: TagGraphRoute) {
         loadedGraphId = saved.id
         graph.appScope.launch(Dispatchers.IO) { preferences.tagGraphFavouritesOnly().set(saved.favouritesOnly) }
     }
-    fun save(name: String) {
+
+    val loaded = savedGraph != null && loadedGraphId == savedGraph.id
+    val dirty = if (savedGraph == null) selected.isNotEmpty() else loaded && selected != savedGraph.nodes
+
+    fun leave() {
+        if (dirty) showUnsaved = true else navigator.pop()
+    }
+
+    fun save(name: String, exit: Boolean) {
         val isNew = route.id == null
         graph.appScope.launch(Dispatchers.IO) {
             repository.saveGraph(route.id, name.trim(), favouritesOnly, selected.toList())
         }
         showSaveGraph = false
-        if (isNew) navigator.pop()
+        if (exit || isNew) navigator.pop()
+    }
+
+    BackHandler(enabled = !showSaveGraph && !showUnsaved && !showDelete) {
+        if (searchQuery != null) searchQuery = null else leave()
     }
 
     val entries = remember(data, favouritesOnly, selected, sort, descending, randomSeed) {
@@ -149,7 +162,7 @@ fun TagGraphScreen(route: TagGraphRoute) {
                             overflow = TextOverflow.Ellipsis,
                         )
                     },
-                    navigateUp = navigator::pop,
+                    navigateUp = { leave() },
                     searchEnabled = true,
                     actions = {
                         if (selected.isNotEmpty()) {
@@ -166,46 +179,55 @@ fun TagGraphScreen(route: TagGraphRoute) {
                                 contentDescription = stringResource(MR.strings.action_sort),
                             )
                         }
+                        if (savedGraph != null) {
+                            IconButton(onClick = { showDelete = true }) {
+                                Icon(
+                                    MaterialSymbols.Rounded.Delete,
+                                    contentDescription = stringResource(SYMR.strings.favourites_tag_graph_delete),
+                                )
+                            }
+                        }
                     },
                 )
-                SingleChoiceSegmentedButtonRow(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
+                Column(
+                    Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    SegmentedButton(
-                        selected = favouritesOnly,
-                        onClick = {
-                            graph.appScope.launch(Dispatchers.IO) { preferences.tagGraphFavouritesOnly().set(true) }
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    ) {
-                        Text(stringResource(SYMR.strings.favourites_tag_graph_favourites))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = favouritesOnly,
+                            onClick = {
+                                graph.appScope.launch(Dispatchers.IO) { preferences.tagGraphFavouritesOnly().set(true) }
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        ) {
+                            Text(stringResource(SYMR.strings.favourites_tag_graph_favourites))
+                        }
+                        SegmentedButton(
+                            selected = !favouritesOnly,
+                            onClick = {
+                                graph.appScope.launch(Dispatchers.IO) { preferences.tagGraphFavouritesOnly().set(false) }
+                            },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        ) {
+                            Text(stringResource(SYMR.strings.favourites_tag_graph_all_tags))
+                        }
                     }
-                    SegmentedButton(
-                        selected = !favouritesOnly,
-                        onClick = {
-                            graph.appScope.launch(Dispatchers.IO) { preferences.tagGraphFavouritesOnly().set(false) }
-                        },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    ) {
-                        Text(stringResource(SYMR.strings.favourites_tag_graph_all_tags))
-                    }
-                }
-                SingleChoiceSegmentedButtonRow(
-                    Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(bottom = 8.dp),
-                ) {
-                    SegmentedButton(
-                        selected = !excludeMode,
-                        onClick = { excludeMode = false },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    ) {
-                        Text(stringResource(SYMR.strings.favourites_tag_graph_include))
-                    }
-                    SegmentedButton(
-                        selected = excludeMode,
-                        onClick = { excludeMode = true },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    ) {
-                        Text(stringResource(SYMR.strings.favourites_tag_graph_exclude))
+                    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                        SegmentedButton(
+                            selected = !excludeMode,
+                            onClick = { excludeMode = false },
+                            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                        ) {
+                            Text(stringResource(SYMR.strings.favourites_tag_graph_include))
+                        }
+                        SegmentedButton(
+                            selected = excludeMode,
+                            onClick = { excludeMode = true },
+                            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                        ) {
+                            Text(stringResource(SYMR.strings.favourites_tag_graph_exclude))
+                        }
                     }
                 }
             }
@@ -234,6 +256,9 @@ fun TagGraphScreen(route: TagGraphRoute) {
                         }
                         TextButton(
                             onClick = {
+                                savedGraph?.let { saved ->
+                                    graph.appScope.launch(Dispatchers.IO) { repository.recordGraphVisit(saved.id) }
+                                }
                                 navigator.push(
                                     FavouritesTitlesRoute(
                                         list = FavouritesListRoute(FavouritesKind.TAGS, frequent = false),
@@ -252,11 +277,13 @@ fun TagGraphScreen(route: TagGraphRoute) {
     ) { padding ->
         Column(Modifier.padding(padding)) {
             if (selected.isNotEmpty()) {
-                FlowRow(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                // One scrolling line whatever the graph holds, so the tag list keeps the room it needs.
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    for (node in selected) {
+                    items(selected, key = { node -> "${node.groupId.orEmpty()}\u0000${node.name}" }) { node ->
                         InputChip(
                             selected = true,
                             onClick = { selected = selected - node },
@@ -430,8 +457,60 @@ fun TagGraphScreen(route: TagGraphRoute) {
         SaveTagGraphDialog(
             initialName = savedGraph?.name
                 ?: selected.joinToString(" + ") { if (it.excluded) "−${it.name}" else it.name },
-            onSave = ::save,
+            onSave = { name -> save(name, exit = false) },
             onDismiss = { showSaveGraph = false },
+        )
+    }
+
+    if (showUnsaved) {
+        AlertDialog(
+            onDismissRequest = { showUnsaved = false },
+            title = { Text(stringResource(SYMR.strings.favourites_tag_graph_unsaved)) },
+            text = { Text(stringResource(SYMR.strings.favourites_tag_graph_unsaved_message)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showUnsaved = false
+                        val saved = savedGraph
+                        if (saved == null) showSaveGraph = true else save(saved.name, exit = true)
+                    },
+                ) {
+                    Text(stringResource(MR.strings.action_save))
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showUnsaved = false
+                        navigator.pop()
+                    },
+                ) {
+                    Text(stringResource(SYMR.strings.favourites_tag_graph_discard))
+                }
+            },
+        )
+    }
+
+    val pendingDelete = savedGraph
+    if (showDelete && pendingDelete != null) {
+        AlertDialog(
+            onDismissRequest = { showDelete = false },
+            title = { Text(stringResource(SYMR.strings.favourites_tag_graph_delete)) },
+            text = { Text(pendingDelete.name) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showDelete = false
+                        graph.appScope.launch(Dispatchers.IO) { repository.deleteGraph(pendingDelete.id) }
+                        navigator.pop()
+                    },
+                ) {
+                    Text(stringResource(MR.strings.action_delete))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showDelete = false }) { Text(stringResource(MR.strings.action_cancel)) }
+            },
         )
     }
 }

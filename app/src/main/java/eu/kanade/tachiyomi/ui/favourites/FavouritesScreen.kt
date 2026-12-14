@@ -77,6 +77,7 @@ import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.sy.materialsymbols.SYMaterialSymbols
 import mihon.icons.sy.materialsymbols.automirroredrounded.CallMerge
 import tachiyomi.data.manga.FavouritesRepository.Member
+import tachiyomi.domain.library.model.SavedTagGraph
 import tachiyomi.domain.manga.model.Manga
 import tachiyomi.domain.manga.model.asMangaCover
 import tachiyomi.i18n.MR
@@ -95,7 +96,20 @@ import kotlin.random.Random
 fun FavouritesTab() {
     val data = favouritesData()
     val navigator = LocalNavigator.current
-    FavouritesScaffold(title = stringResource(SYMR.strings.favourites)) { padding ->
+    val context = LocalContext.current
+    val repository = context.appGraph.favouritesRepository
+    var showResetVisits by rememberSaveable { mutableStateOf(false) }
+    FavouritesScaffold(
+        title = stringResource(SYMR.strings.favourites),
+        actions = {
+            IconButton(onClick = { showResetVisits = true }) {
+                Icon(
+                    MaterialSymbols.Rounded.DeleteSweep,
+                    contentDescription = stringResource(SYMR.strings.favourites_reset_visits),
+                )
+            }
+        },
+    ) { padding ->
         if (data == null) {
             LoadingScreen(modifier = Modifier.padding(padding))
         } else {
@@ -118,12 +132,29 @@ fun FavouritesTab() {
                     TagGraphPreview(
                         data = data,
                         onOpenAll = { navigator.push(TagGraphsRoute) },
-                        onOpenGraph = { navigator.push(TagGraphRoute(it)) },
-                        onNewGraph = { navigator.push(TagGraphRoute()) },
+                        onOpenGraph = { graph ->
+                            context.appGraph.appScope.launch(Dispatchers.IO) { repository.recordGraphVisit(graph.id) }
+                            navigator.push(
+                                FavouritesTitlesRoute(
+                                    list = FavouritesListRoute(FavouritesKind.TAGS, frequent = false),
+                                    name = graph.name,
+                                    tagNodes = graph.nodes,
+                                ),
+                            )
+                        },
                     )
                 }
             }
         }
+    }
+    if (showResetVisits) {
+        ResetVisitsDialog(
+            onConfirm = {
+                context.appGraph.appScope.launch(Dispatchers.IO) { repository.resetVisits() }
+                showResetVisits = false
+            },
+            onDismiss = { showResetVisits = false },
+        )
     }
 }
 
@@ -138,24 +169,12 @@ private fun FavouritesPreview(
     val mangaPreview = titles.take(3)
     val context = LocalContext.current
     val preferences = context.appGraph.favouritesPreferences
-    val repository = context.appGraph.favouritesRepository
-    var showResetVisits by remember { mutableStateOf(false) }
     Column {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = sectionName(frequent),
-                style = MaterialTheme.typography.titleLarge,
-                modifier = Modifier.weight(1f).padding(bottom = 8.dp),
-            )
-            if (frequent) {
-                IconButton(onClick = { showResetVisits = true }) {
-                    Icon(
-                        MaterialSymbols.Rounded.DeleteSweep,
-                        contentDescription = stringResource(SYMR.strings.favourites_reset_visits),
-                    )
-                }
-            }
-        }
+        Text(
+            text = sectionName(frequent),
+            style = MaterialTheme.typography.titleLarge,
+            modifier = Modifier.padding(bottom = 8.dp),
+        )
         Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
             Column {
                 PreviewRow(FavouritesKind.MANGA, onClick = { onOpenList(FavouritesKind.MANGA) })
@@ -186,24 +205,15 @@ private fun FavouritesPreview(
             }
         }
     }
-    if (showResetVisits) {
-        ResetVisitsDialog(
-            onConfirm = {
-                context.appGraph.appScope.launch(Dispatchers.IO) { repository.resetVisits() }
-                showResetVisits = false
-            },
-            onDismiss = { showResetVisits = false },
-        )
-    }
 }
 
 @Composable
 private fun TagGraphPreview(
     data: FavouritesData,
     onOpenAll: () -> Unit,
-    onOpenGraph: (String) -> Unit,
-    onNewGraph: () -> Unit,
+    onOpenGraph: (SavedTagGraph) -> Unit,
 ) {
+    val graphs = data.topGraphs(graphPreviewCount)
     Column {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -215,26 +225,24 @@ private fun TagGraphPreview(
                 Icon(MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null)
             }
         }
-        Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-            Column {
-                for (graph in data.graphs.take(graphPreviewCount)) {
-                    val count = remember(data, graph) { data.tagGraphManga(graph.nodes).size }
-                    ListItem(
-                        headlineContent = { Text(graph.name) },
-                        supportingContent = {
-                            Text(pluralStringResource(SYMR.plurals.favourites_tag_graph_manga, count, count))
-                        },
-                        trailingContent = {
-                            Icon(MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null)
-                        },
-                        modifier = Modifier.clickable(role = Role.Button) { onOpenGraph(graph.id) },
-                    )
+        if (graphs.isNotEmpty()) {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column {
+                    for (graph in graphs) {
+                        val count = remember(data, graph) { data.tagGraphManga(graph.nodes).size }
+                        ListItem(
+                            headlineContent = { Text(graph.name) },
+                            supportingContent = {
+                                Text(pluralStringResource(SYMR.plurals.favourites_tag_graph_manga, count, count))
+                            },
+                            trailingContent = {
+                                Icon(MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null)
+                            },
+                            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
+                            modifier = Modifier.clickable(role = Role.Button) { onOpenGraph(graph) },
+                        )
+                    }
                 }
-                ListItem(
-                    headlineContent = { Text(stringResource(SYMR.strings.favourites_tag_graph_new)) },
-                    leadingContent = { Icon(MaterialSymbols.Rounded.Add, contentDescription = null) },
-                    modifier = Modifier.clickable(role = Role.Button, onClick = onNewGraph),
-                )
             }
         }
     }
@@ -300,7 +308,6 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
     val randomSeed by remember(preferences, route.kind) { preferences.randomSeed(route.kind) }.collectAsState()
     val display by remember(preferences, route.kind) { preferences.display(route.kind) }.collectAsState()
     var showSettings by rememberSaveable { mutableStateOf(false) }
-    var showResetVisits by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var showPicker by rememberSaveable { mutableStateOf(false) }
     var selected by remember { mutableStateOf(emptySet<FavouritesLabel>()) }
@@ -341,14 +348,6 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
         onChangeSearchQuery = { searchQuery = it },
         searchEnabled = true,
         actions = {
-            if (route.frequent) {
-                IconButton(onClick = { showResetVisits = true }) {
-                    Icon(
-                        MaterialSymbols.Rounded.DeleteSweep,
-                        contentDescription = stringResource(SYMR.strings.favourites_reset_visits),
-                    )
-                }
-            }
             IconButton(onClick = { showSettings = true }) {
                 Icon(
                     MaterialSymbols.AutoMirroredRounded.Sort,
@@ -578,16 +577,6 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
                 graph.appScope.launch(Dispatchers.IO) { preferences.display(route.kind).set(mode) }
             },
             onDismissRequest = { showSettings = false },
-        )
-    }
-
-    if (showResetVisits) {
-        ResetVisitsDialog(
-            onConfirm = {
-                graph.appScope.launch(Dispatchers.IO) { repository.resetVisits() }
-                showResetVisits = false
-            },
-            onDismiss = { showResetVisits = false },
         )
     }
 

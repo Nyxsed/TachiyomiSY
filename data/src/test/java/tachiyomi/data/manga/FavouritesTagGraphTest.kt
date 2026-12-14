@@ -82,4 +82,27 @@ class FavouritesTagGraphTest {
 
         repository.snapshot().graphs shouldBe listOf(graph)
     }
+
+    @Test
+    fun `opening a graph counts visits and editing it keeps them`() = runTest {
+        db.create()
+        repository.saveGraph("graph", "Graph", true, listOf(TagGraphNode("action")))
+
+        repository.recordGraphVisit("graph")
+        repository.recordGraphVisit("graph")
+        repository.saveGraph("graph", "Renamed", true, listOf(TagGraphNode("drama")))
+
+        repository.snapshot().graphs.single().visits shouldBe 2
+    }
+
+    @Test
+    fun `resetting visits clears graph opens too`() = runTest {
+        db.create()
+        repository.saveGraph("graph", "Graph", true, listOf(TagGraphNode("action")))
+        repository.recordGraphVisit("graph")
+
+        repository.resetVisits()
+
+        repository.snapshot().graphs.single().visits shouldBe 0
+    }
 }
