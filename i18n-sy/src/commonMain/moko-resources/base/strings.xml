@@ -772,6 +772,7 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="favourites_missing_group">Missing group: %1$s</string>
     <string name="favourites_section_title">%1$s · %2$s</string>
     <string name="favourites_all_time">All time</string>
+    <string name="favourites_abandoned">Not read for 6 months</string>
     <string name="favourites_reset_visits">Reset visits</string>
     <string name="favourites_reset_visits_message">Reset all reading visits and tag graph opens?</string>
     <string name="favourites_empty">No entries yet</string>

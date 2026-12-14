@@ -173,6 +173,11 @@ class LibraryPreferences private constructor(
         listKey("pref_filter_library_has_author"),
         TriState.DISABLED,
     )
+
+    val filterAbandoned: Preference<TriState> = preferenceStore.getEnum(
+        listKey("pref_filter_library_abandoned"),
+        TriState.DISABLED,
+    )
     // SY <--
 
     fun filterTracking(id: Int): Preference<TriState> = preferenceStore.getEnum(

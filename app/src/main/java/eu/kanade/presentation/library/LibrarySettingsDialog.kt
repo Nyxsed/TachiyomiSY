@@ -181,6 +181,14 @@ private fun ColumnScope.FilterPage(
         state = filterHasAuthor,
         onClick = { viewModel.toggleFilter(LibraryPreferences::filterHasAuthor) },
     )
+    if (viewModel.isCollection) {
+        val filterAbandoned by viewModel.libraryPreferences.filterAbandoned.collectAsState()
+        TriStateItem(
+            label = stringResource(SYMR.strings.favourites_abandoned),
+            state = filterAbandoned,
+            onClick = { viewModel.toggleFilter(LibraryPreferences::filterAbandoned) },
+        )
+    }
     // SY <--
 
     val trackers by viewModel.trackersFlow.collectAsState()

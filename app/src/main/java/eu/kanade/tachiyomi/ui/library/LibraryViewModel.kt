@@ -127,6 +127,8 @@ import tachiyomi.i18n.sy.SYMR
 import tachiyomi.source.local.LocalSource
 import tachiyomi.source.local.isLocal
 import kotlin.random.Random
+import kotlin.time.Clock
+import kotlin.time.Duration.Companion.days
 import kotlin.time.Duration.Companion.seconds
 
 // SY -->
@@ -217,6 +219,7 @@ class LibraryViewModel(
             prefs.filterStarred,
             prefs.filterHasTags,
             prefs.filterHasAuthor,
+            prefs.filterAbandoned,
             // SY <--
             *trackFilters.values.toTypedArray(),
         )
@@ -398,6 +401,8 @@ class LibraryViewModel(
 
         // SY -->
         val filterLewd = preferences.filterLewd
+        val filterAbandoned = preferences.filterAbandoned
+        val abandonedBefore = Clock.System.now() - abandonedPeriod
         // SY <--
 
         val filterFnDownloaded: (LibraryItem) -> Boolean = {
@@ -432,6 +437,12 @@ class LibraryViewModel(
         val filterFnLewd: suspend (LibraryItem) -> Boolean = {
             applyFilter(filterLewd) { it.libraryManga.manga.isLewd(sourceManager) }
         }
+        val filterFnAbandoned: (LibraryItem) -> Boolean = { item ->
+            val lastActivity = item.libraryManga.lastRead ?: item.libraryManga.manga.favoriteAt
+            applyFilter(filterAbandoned) {
+                item.starred && (lastActivity == null || lastActivity < abandonedBefore)
+            }
+        }
         // SY <--
 
         val filterFnTracking: (LibraryItem) -> Boolean = tracking@{ item ->
@@ -457,7 +468,8 @@ class LibraryViewModel(
                 filterFnLewd(it) &&
                 applyFilter(preferences.filterStarred) { it.starred } &&
                 applyFilter(preferences.filterHasTags) { it.libraryManga.manga.genre.orEmpty().any(String::isNotBlank) } &&
-                applyFilter(preferences.filterHasAuthor) { LibraryGroup.creatorNames(it.libraryManga.manga).isNotEmpty() }
+                applyFilter(preferences.filterHasAuthor) { LibraryGroup.creatorNames(it.libraryManga.manga).isNotEmpty() } &&
+                filterFnAbandoned(it)
             // SY <--
         }
     }
@@ -654,6 +666,7 @@ class LibraryViewModel(
             libraryPreferences.filterStarred.changes(),
             libraryPreferences.filterHasTags.changes(),
             libraryPreferences.filterHasAuthor.changes(),
+            libraryPreferences.filterAbandoned.changes(),
             // SY <--
         ) {
             ItemPreferences(
@@ -674,6 +687,7 @@ class LibraryViewModel(
                 filterStarred = it[13] as TriState,
                 filterHasTags = it[14] as TriState,
                 filterHasAuthor = it[15] as TriState,
+                filterAbandoned = it[16] as TriState,
                 // SY <--
             )
         }
@@ -1482,6 +1496,7 @@ class LibraryViewModel(
         val filterStarred: TriState,
         val filterHasTags: TriState,
         val filterHasAuthor: TriState,
+        val filterAbandoned: TriState,
         // SY <--
     )
 
@@ -1598,3 +1613,7 @@ class LibraryViewModel(
         }
     }
 }
+
+// SY -->
+private val abandonedPeriod = 180.days
+// SY <--
