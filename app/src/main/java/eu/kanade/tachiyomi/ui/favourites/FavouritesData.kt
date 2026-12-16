@@ -183,6 +183,8 @@ internal data class TagMergeSuggestion(val first: String, val second: String, va
 internal fun tagPairKey(first: String, second: String): String =
     if (first <= second) "$first\u0000$second" else "$second\u0000$first"
 
+internal data class DismissedTagMerge(val key: String, val tag: String, val target: String?)
+
 private fun pairKey(first: Int, second: Int, size: Int): Long =
     minOf(first, second).toLong() * size + maxOf(first, second)
 
@@ -621,6 +623,19 @@ internal class FavouritesData(
      */
     fun tagMergeSuggestions(dismissed: Set<String>): List<TagMergeSuggestion> =
         tagMergeCandidates.filterNot { it.key in dismissed }
+
+    fun dismissedTagMerges(keys: Set<String>): List<DismissedTagMerge> {
+        val groupNames = savedTags.associate { it.groupId to it.name }
+        return keys.map { key ->
+            val parts = key.split('\u0000', limit = 3)
+            if (parts.size == 3 && parts.first() == "group") {
+                DismissedTagMerge(key, parts[1], groupNames[parts[2]])
+            } else {
+                // Older versions dismissed pairs of tags.
+                DismissedTagMerge(key, parts.first(), parts.getOrNull(1))
+            }
+        }.sortedWith(compareBy({ it.tag }, { it.target }))
+    }
 
     private val tagMergeCandidates: List<TagMergeSuggestion> by lazy { computeTagMergeCandidates() }
 

@@ -820,7 +820,8 @@ When this option is disabled, the gestures still work the same way, but those in
     <string name="favourites_merges_sort_shared">Shared titles</string>
     <string name="favourites_merges_different">Different</string>
     <string name="favourites_merges_empty">No tag pairs look like duplicates.</string>
-    <string name="favourites_merges_reset">Remember dismissed pairs again</string>
+    <string name="favourites_merges_dismissed">Dismissed merge suggestions</string>
+    <string name="favourites_merges_deleted_group">Deleted group</string>
     <string name="favourites_update_collection">Update collection</string>
     <string name="favourites_updating_collection">Updating collection</string>
     <string name="favourites_edit_group">Edit group</string>

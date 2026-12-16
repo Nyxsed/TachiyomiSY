@@ -16,6 +16,25 @@ import tachiyomi.domain.manga.model.Manga
 class FavouritesDataTest {
 
     @Test
+    fun `dismissed merges include old pairs and unavailable tags and can be restored individually`() {
+        val data = FavouritesData(
+            library = emptyList(),
+            snapshot = FavouritesRepository.Snapshot(emptyList(), listOf(Label("tag", "Romance", "love", "Love"))),
+        )
+        val current = "group\u0000romance\u0000love"
+        val deleted = "group\u0000romance\u0000deleted"
+        val pair = "action\u0000actions"
+        val dismissed = setOf(current, deleted, pair)
+
+        data.dismissedTagMerges(dismissed) shouldBe listOf(
+            DismissedTagMerge(pair, "action", "actions"),
+            DismissedTagMerge(deleted, "romance", null),
+            DismissedTagMerge(current, "romance", "Love"),
+        )
+        data.dismissedTagMerges(dismissed - deleted).map { it.key } shouldBe listOf(pair, current)
+    }
+
+    @Test
     fun `grouped authors count a shared title once and members still have individual lists`() {
         val first = Manga.create().copy(id = 1, source = 42, url = "/a", ogAuthor = "Yamada, A. Yamada", ogGenre = listOf("Drama", "Драма"))
         val second = Manga.create().copy(id = 2, source = 42, url = "/b", ogAuthor = "A. Yamada", ogGenre = listOf("Драма"))

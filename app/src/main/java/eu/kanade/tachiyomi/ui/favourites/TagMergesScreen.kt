@@ -2,6 +2,7 @@ package eu.kanade.tachiyomi.ui.favourites
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -34,7 +35,10 @@ import mihon.icons.materialsymbols.automirroredrounded.ArrowBack
 import mihon.icons.materialsymbols.automirroredrounded.ArrowForward
 import mihon.icons.materialsymbols.automirroredrounded.Sort
 import mihon.icons.materialsymbols.rounded.Check
+import mihon.icons.materialsymbols.rounded.Close
 import mihon.icons.materialsymbols.rounded.DeleteSweep
+import tachiyomi.core.common.preference.minusAssign
+import tachiyomi.core.common.preference.plusAssign
 import tachiyomi.i18n.MR
 import tachiyomi.i18n.sy.SYMR
 import tachiyomi.presentation.core.components.BaseSortItem
@@ -55,13 +59,15 @@ fun TagMergesScreen() {
     val graph = context.appGraph
     val libraryPreferences = graph.libraryPreferences
     val preferences = graph.favouritesPreferences
-    val dismissed by remember(libraryPreferences) { libraryPreferences.dismissedTagMerges() }.collectAsState()
+    val dismissedPreference = remember(libraryPreferences) { libraryPreferences.dismissedTagMerges() }
+    val dismissed by dismissedPreference.collectAsState()
     val sort by remember(preferences) { preferences.tagMergeSort() }.collectAsState()
     val descending by remember(preferences, sort) { preferences.tagMergeSortDescending(sort) }.collectAsState()
     val suggestions by produceState(initialValue = null as List<TagMergeSuggestion>?, data, dismissed) {
         value = withContext(Dispatchers.Default) { data?.tagMergeSuggestions(dismissed) }
     }
     var searchQuery by rememberSaveable { mutableStateOf<String?>(null) }
+    var showDismissedDialog by rememberSaveable { mutableStateOf(false) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val query = searchQuery.orEmpty().trim()
     val visible = remember(suggestions, sort, descending, query) {
@@ -97,14 +103,10 @@ fun TagMergesScreen() {
                 searchEnabled = true,
                 actions = {
                     if (dismissed.isNotEmpty()) {
-                        IconButton(
-                            onClick = {
-                                graph.appScope.launch(Dispatchers.IO) { libraryPreferences.dismissedTagMerges().set(emptySet()) }
-                            },
-                        ) {
+                        IconButton(onClick = { showDismissedDialog = true }) {
                             Icon(
                                 MaterialSymbols.Rounded.DeleteSweep,
-                                contentDescription = stringResource(SYMR.strings.favourites_merges_reset),
+                                contentDescription = stringResource(SYMR.strings.favourites_merges_dismissed),
                             )
                         }
                     }
@@ -178,13 +180,7 @@ fun TagMergesScreen() {
                                         ),
                                     )
                                 }
-                                TextButton(
-                                    onClick = {
-                                        graph.appScope.launch(Dispatchers.IO) {
-                                            libraryPreferences.dismissedTagMerges().set(dismissed + suggestion.key)
-                                        }
-                                    },
-                                ) {
+                                TextButton(onClick = { dismissedPreference += suggestion.key }) {
                                     Text(stringResource(SYMR.strings.favourites_merges_different))
                                 }
                             }
@@ -210,6 +206,52 @@ fun TagMergesScreen() {
             onDismissRequest = { showSettings = false },
         )
     }
+
+    if (showDismissedDialog && data != null && dismissed.isNotEmpty()) {
+        DismissedTagMergesDialog(
+            suggestions = remember(data, dismissed) { data.dismissedTagMerges(dismissed) },
+            onRestore = { key ->
+                dismissedPreference -= key
+                if (dismissedPreference.get().isEmpty()) showDismissedDialog = false
+            },
+            onDismissRequest = { showDismissedDialog = false },
+        )
+    }
+}
+
+@Composable
+private fun DismissedTagMergesDialog(
+    suggestions: List<DismissedTagMerge>,
+    onRestore: (String) -> Unit,
+    onDismissRequest: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismissRequest,
+        title = { Text(stringResource(SYMR.strings.favourites_merges_dismissed)) },
+        text = {
+            LazyColumn(Modifier.heightIn(max = 360.dp)) {
+                items(suggestions, key = { it.key }) { suggestion ->
+                    ListItem(
+                        headlineContent = { Text(suggestion.tag) },
+                        supportingContent = {
+                            Text(suggestion.target ?: stringResource(SYMR.strings.favourites_merges_deleted_group))
+                        },
+                        trailingContent = {
+                            IconButton(onClick = { onRestore(suggestion.key) }) {
+                                Icon(
+                                    MaterialSymbols.Rounded.Close,
+                                    contentDescription = stringResource(MR.strings.action_remove),
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismissRequest) { Text(stringResource(MR.strings.action_close)) }
+        },
+    )
 }
 
 @Composable
