@@ -43,40 +43,29 @@ internal class NewOnlyPagingSource(
         refresh: LoadParams.Refresh<Long>,
         favorites: List<Manga>,
     ): LoadResult<Long, Pair<Manga, RaisedSearchMetadata?>> {
-        // The title added to the library last is the boundary of the user's own additions: the
-        // feed above it is everything the source published or updated since then.
-        val anchor = favorites.maxBy { it.favoriteAt ?: Manga.UNKNOWN_FAVORITE_AT }
-        // Random UUIDs carry no order, so sources using them are matched by feed position only.
-        val anchorId = SourceMangaId.fromUrl(anchor.url)?.takeUnless { it.format.isUuid }
+        val favoriteUrls = favorites.mapTo(hashSetOf()) { it.url }
+        val favoriteIds = favorites.mapNotNullTo(hashSetOf()) { SourceMangaId.fromUrl(it.url) }
+        val newestFavoriteIds = favoriteIds
+            .groupBy { it.format }
+            .mapValues { (_, ids) -> ids.maxOf { it.value } }
         val matches = mutableListOf<Pair<Manga, RaisedSearchMetadata?>>()
         val requestedKeys = hashSetOf(refresh.key ?: 1L)
         var request: LoadParams<Long> = refresh
-        var reachedAnchor = false
+        var reachedFavorite = false
         var pagesLeft = MAX_PAGES
 
         while (pagesLeft-- > 0) {
             when (val page = latest.load(request)) {
                 is LoadResult.Page -> {
-                    var anchorOnThisPage = false
-                    var pageHasNewerId = false
                     for (entry in page.data) {
-                        if (reachedAnchor) {
-                            // Below the anchor only titles created after it still count as new.
-                            if (anchorId != null && isNewerThan(entry.first, anchorId)) {
-                                matches += entry
-                                pageHasNewerId = true
-                            }
-                        } else if (entry.first.url == anchor.url || isSameTitle(entry.first, anchorId)) {
-                            reachedAnchor = true
-                            anchorOnThisPage = true
-                        } else {
-                            matches += entry
+                        if (isFavorite(entry.first, favoriteUrls, favoriteIds)) {
+                            reachedFavorite = true
+                            break
                         }
+                        matches += entry
                     }
-
+                    if (reachedFavorite) break
                     val nextKey = page.nextKey ?: break
-                    if (reachedAnchor && anchorId == null) break
-                    if (reachedAnchor && !anchorOnThisPage && !pageHasNewerId) break
                     check(requestedKeys.add(nextKey)) { "Latest repeated a page key: $nextKey" }
                     request = LoadParams.Append(nextKey, refresh.loadSize, refresh.placeholdersEnabled)
                 }
@@ -88,26 +77,30 @@ internal class NewOnlyPagingSource(
             }
         }
 
-        val result = if (!reachedAnchor && anchorId != null) {
-            // The anchor is outside the scanned feed, so its id is the only boundary left.
-            matches.filter { (manga, _) -> isNewerThan(manga, anchorId) }
-        } else {
+        val result = if (reachedFavorite) {
             matches
+        } else {
+            // None of the library titles is in the scanned feed, so fall back to the newest
+            // source id among them as the boundary.
+            matches.filter { (manga, _) ->
+                val id = SourceMangaId.fromUrl(manga.url) ?: return@filter false
+                val newest = newestFavoriteIds[id.format] ?: return@filter false
+                id.value > newest
+            }
         }
 
         // The oldest match is known once Latest reaches the library.
         return LoadResult.Page(data = result.asReversed(), prevKey = null, nextKey = null)
     }
 
-    private fun isNewerThan(manga: Manga, anchor: SourceMangaId): Boolean {
-        val id = SourceMangaId.fromUrl(manga.url)
-        return id != null && id.format == anchor.format && id.value > anchor.value
-    }
-
-    private fun isSameTitle(manga: Manga, anchorId: SourceMangaId?): Boolean {
-        if (anchorId == null) return false
-        val id = SourceMangaId.fromUrl(manga.url)
-        return id != null && id.format == anchorId.format && id.value == anchorId.value
+    private fun isFavorite(
+        manga: Manga,
+        favoriteUrls: Set<String>,
+        favoriteIds: Set<SourceMangaId>,
+    ): Boolean {
+        if (manga.url in favoriteUrls) return true
+        val id = SourceMangaId.fromUrl(manga.url) ?: return false
+        return id in favoriteIds
     }
 
     private companion object {

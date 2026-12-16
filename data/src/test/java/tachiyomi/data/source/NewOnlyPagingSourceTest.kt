@@ -18,7 +18,25 @@ import kotlin.time.Instant
 class NewOnlyPagingSourceTest {
 
     @Test
-    fun `shows everything above the title added last across pages`() = runTest {
+    fun `stops at the freshest library title in latest, not the one added to library last`() = runTest {
+        val latest = LatestSource(
+            mapOf(
+                null to page(81, "/g/103/token", "/g/102/token", "/g/101/token", "/g/50/token"),
+                81L to page(null, "/g/20/token"),
+            ),
+        )
+        val source = NewOnlyPagingSource({ latest }) {
+            listOf(favorite("/g/101/token", addedAt = 1_000), favorite("/g/10/token", addedAt = 5_000))
+        }
+
+        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
+
+        result.data.map { it.first.url } shouldBe listOf("/g/102/token", "/g/103/token")
+        latest.requestedKeys shouldBe listOf(null)
+    }
+
+    @Test
+    fun `shows everything above the first library title across pages`() = runTest {
         val latest = LatestSource(
             mapOf(
                 null to page(81, "/g/40/token", "/g/30/token"),
@@ -27,71 +45,106 @@ class NewOnlyPagingSourceTest {
             ),
         )
         val source = NewOnlyPagingSource({ latest }) {
-            listOf(favorite("/g/10/token", addedAt = 2_000), favorite("/g/30/token", addedAt = 1_000))
+            listOf(favorite("/g/10/token", addedAt = 2_000))
         }
 
         val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
 
-        result.data.map { it.first.url } shouldBe
-            listOf("/g/15/token", "/g/20/token", "/g/25/token", "/g/30/token", "/g/40/token")
+        result.data.map { it.first.url } shouldBe listOf("/g/25/token", "/g/30/token", "/g/40/token")
         result.nextKey shouldBe null
-        latest.requestedKeys shouldBe listOf(null, 81L, 132L)
-    }
-
-    @Test
-    fun `does not stop at a favorite updated after the last library addition`() = runTest {
-        val latest = LatestSource(
-            mapOf(
-                null to page(81, "/g/50/token", "/g/90/token", "/g/100/token"),
-                81L to page(null, "/g/5/token", "/g/7/token"),
-            ),
-        )
-        val source = NewOnlyPagingSource({ latest }) {
-            listOf(favorite("/g/100/token", addedAt = 3_000), favorite("/g/50/token", addedAt = 1_000))
-        }
-
-        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
-
-        result.data.map { it.first.url } shouldBe listOf("/g/90/token", "/g/50/token")
         latest.requestedKeys shouldBe listOf(null, 81L)
     }
 
     @Test
-    fun `keeps titles that fell below the anchor and stops once a page has none`() = runTest {
+    fun `stops at the first library title even when a newer id sits below it`() = runTest {
         val latest = LatestSource(
             mapOf(
-                null to page(81, "/g/10/token"),
-                81L to page(132, "/g/30/token", "/g/3/token"),
-                132L to page(null, "/g/2/token", "/g/4/token"),
-            ),
-        )
-        val source = NewOnlyPagingSource({ latest }) { listOf(favorite("/g/10/token", addedAt = 2_000)) }
-
-        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
-
-        result.data.map { it.first.url } shouldBe listOf("/g/30/token")
-        latest.requestedKeys shouldBe listOf(null, 81L, 132L)
-    }
-
-    @Test
-    fun `picks the anchor by the library addition time, not by feed order`() = runTest {
-        val latest = LatestSource(
-            mapOf(
-                null to page(81, "/g/20/token", "/g/15/token", "/g/10/token", "/g/30/token"),
-                81L to page(null, "/g/4/token"),
+                null to page(81, "/g/105/token", "/g/101/token", "/g/150/token", "/g/99/token"),
             ),
         )
         val source = NewOnlyPagingSource({ latest }) {
-            listOf(favorite("/g/20/token", addedAt = 1_000), favorite("/g/10/token", addedAt = 5_000))
+            listOf(favorite("/g/101/token", addedAt = 1_000), favorite("/g/99/token", addedAt = 5_000))
         }
 
         val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
 
-        result.data.map { it.first.url } shouldBe listOf("/g/30/token", "/g/15/token", "/g/20/token")
+        result.data.map { it.first.url } shouldBe listOf("/g/105/token")
+        latest.requestedKeys shouldBe listOf(null)
     }
 
     @Test
-    fun `reads at most twenty pages when the anchor is not in the feed`() = runTest {
+    fun `stops at the first library title in latest order when IDs are opaque`() = runTest {
+        val latest = LatestSource(
+            mapOf(
+                null to page(81, "/manga/newest"),
+                81L to page(132, "/manga/second", "/manga/first-favorite", "/manga/older"),
+            ),
+        )
+        val source = NewOnlyPagingSource({ latest }) {
+            listOf(favorite("/manga/second-favorite", addedAt = 1_000), favorite("/manga/first-favorite", addedAt = 2_000))
+        }
+
+        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
+
+        result.data.map { it.first.url } shouldBe listOf("/manga/second", "/manga/newest")
+        latest.requestedKeys shouldBe listOf(null, 81L)
+    }
+
+    @Test
+    fun `a favorite at the top ends with no results`() = runTest {
+        val latest = LatestSource(mapOf(null to page(81, "/g/10/token", "/g/9/token")))
+        val source = NewOnlyPagingSource({ latest }) { listOf(favorite("/g/10/token", addedAt = 1_000)) }
+
+        source.load(LoadParams.Refresh(null, 20, false)) shouldBe page(null)
+        latest.requestedKeys shouldBe listOf(null)
+    }
+
+    @Test
+    fun `recognizes a favorite by its source id when the feed spells the url differently`() = runTest {
+        val latest = LatestSource(mapOf(null to page(null, "/g/5/token", "/g/10/token/")))
+        val source = NewOnlyPagingSource({ latest }) { listOf(favorite("/g/10/token", addedAt = 1_000)) }
+
+        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
+
+        result.data.map { it.first.url } shouldBe listOf("/g/5/token")
+    }
+
+    @Test
+    fun `recognizes a uuid favorite regardless of letter case`() = runTest {
+        val latest = LatestSource(
+            mapOf(
+                null to page(
+                    null,
+                    "/manga/8000000b-0000-4000-8000-000000000000",
+                    "/manga/8000000a-0000-4000-8000-000000000000",
+                    "/manga/7fffffff-0000-4000-8000-000000000000",
+                ),
+            ),
+        )
+        val source = NewOnlyPagingSource({ latest }) {
+            listOf(favorite("/manga/8000000A-0000-4000-8000-000000000000", addedAt = 1_000))
+        }
+
+        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
+
+        result.data.map { it.first.url } shouldBe listOf("/manga/8000000b-0000-4000-8000-000000000000")
+    }
+
+    @Test
+    fun `uses the newest favorite id when no favorite is in the feed`() = runTest {
+        val latest = LatestSource(mapOf(null to page(null, "/g/70/token", "/g/30/token", "/g/20/token")))
+        val source = NewOnlyPagingSource({ latest }) {
+            listOf(favorite("/g/50/token", addedAt = 1_000), favorite("/g/10/token", addedAt = 5_000))
+        }
+
+        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
+
+        result.data.map { it.first.url } shouldBe listOf("/g/70/token")
+        latest.requestedKeys shouldBe listOf(null)
+    }
+
+    @Test
+    fun `reads at most twenty pages when no favorite is in the feed`() = runTest {
         val latest = LatestSource { key -> page((key ?: 1) + 1, "/g/${900 + (key ?: 1)}/token") }
         val source = NewOnlyPagingSource({ latest }) { listOf(favorite("/g/10/token", addedAt = 1_000)) }
 
@@ -102,45 +155,13 @@ class NewOnlyPagingSourceTest {
     }
 
     @Test
-    fun `keeps only titles created after an anchor that has left the feed`() = runTest {
-        val latest = LatestSource(mapOf(null to page(null, "/g/70/token", "/g/30/token", "/g/20/token")))
-        val source = NewOnlyPagingSource({ latest }) { listOf(favorite("/g/50/token", addedAt = 1_000)) }
+    fun `returns no titles when an opaque favorite is not in the feed`() = runTest {
+        val latest = LatestSource(mapOf(null to page(null, "/manga/newest", "/manga/older")))
+        val source = NewOnlyPagingSource({ latest }) { listOf(favorite("/manga/my-favorite", addedAt = 1_000)) }
 
         val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
 
-        result.data.map { it.first.url } shouldBe listOf("/g/70/token")
-        latest.requestedKeys shouldBe listOf(null)
-    }
-
-    @Test
-    fun `matches uuid titles by position only`() = runTest {
-        val anchor = "/manga/00000000-0000-4000-8000-000000000001"
-        val latest = LatestSource(
-            mapOf(
-                null to page(
-                    81,
-                    "/manga/00000000-0000-4000-8000-000000000002",
-                    anchor,
-                    "/manga/00000000-0000-4000-8000-000000000003",
-                ),
-            ),
-        )
-        val source = NewOnlyPagingSource({ latest }) { listOf(favorite(anchor, addedAt = 1_000)) }
-
-        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
-
-        result.data.map { it.first.url } shouldBe listOf("/manga/00000000-0000-4000-8000-000000000002")
-        latest.requestedKeys shouldBe listOf(null)
-    }
-
-    @Test
-    fun `recognizes the anchor by its source id when the feed spells the url differently`() = runTest {
-        val latest = LatestSource(mapOf(null to page(null, "/g/5/token", "/g/10/token/")))
-        val source = NewOnlyPagingSource({ latest }) { listOf(favorite("/g/10/token", addedAt = 1_000)) }
-
-        val result = source.load(LoadParams.Refresh(null, 20, false)) as LoadResult.Page
-
-        result.data.map { it.first.url } shouldBe listOf("/g/5/token")
+        result.data shouldBe emptyList()
     }
 
     @Test
