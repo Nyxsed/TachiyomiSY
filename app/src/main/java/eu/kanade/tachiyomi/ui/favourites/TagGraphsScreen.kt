@@ -51,10 +51,10 @@ fun TagGraphsScreen() {
     val graph = context.appGraph
     val repository = graph.favouritesRepository
     val preferences = graph.favouritesPreferences
-    val sort by remember(preferences) { preferences.graphSort() }.collectAsState()
-    val descending by remember(preferences, sort) { preferences.graphSortDescending(sort) }.collectAsState()
-    val randomSeed by remember(preferences) { preferences.graphRandomSeed() }.collectAsState()
-    val display by remember(preferences) { preferences.graphDisplay() }.collectAsState()
+    val sort by remember(preferences) { preferences.graphsSort() }.collectAsState()
+    val descending by remember(preferences, sort) { preferences.graphsSortDescending(sort) }.collectAsState()
+    val randomSeed by remember(preferences) { preferences.graphsRandomSeed() }.collectAsState()
+    val display by remember(preferences) { preferences.graphsDisplay() }.collectAsState()
     var showSettings by rememberSaveable { mutableStateOf(false) }
     val graphs = remember(data, sort, descending, randomSeed) {
         data?.sortedGraphs(sort, descending, randomSeed).orEmpty()
@@ -140,20 +140,20 @@ fun TagGraphsScreen() {
             display = display,
             onSortSelected = { mode ->
                 graph.appScope.launch(Dispatchers.IO) {
-                    preferences.graphSort().set(mode)
-                    if (mode == FavouritesSort.RANDOM) preferences.graphRandomSeed().set(Random.nextInt())
+                    preferences.graphsSort().set(mode)
+                    if (mode == FavouritesSort.RANDOM) preferences.graphsRandomSeed().set(Random.nextInt())
                 }
             },
             onDirectionToggled = {
                 graph.appScope.launch(Dispatchers.IO) {
-                    preferences.graphSortDescending(sort).set(!descending)
+                    preferences.graphsSortDescending(sort).set(!descending)
                 }
             },
             onReshuffled = {
-                graph.appScope.launch(Dispatchers.IO) { preferences.graphRandomSeed().set(Random.nextInt()) }
+                graph.appScope.launch(Dispatchers.IO) { preferences.graphsRandomSeed().set(Random.nextInt()) }
             },
             onDisplaySelected = { mode ->
-                graph.appScope.launch(Dispatchers.IO) { preferences.graphDisplay().set(mode) }
+                graph.appScope.launch(Dispatchers.IO) { preferences.graphsDisplay().set(mode) }
             },
             onDismissRequest = { showSettings = false },
         )

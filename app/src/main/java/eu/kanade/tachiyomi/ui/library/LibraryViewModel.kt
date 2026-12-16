@@ -36,6 +36,7 @@ import eu.kanade.tachiyomi.source.online.HttpSource
 import eu.kanade.tachiyomi.source.online.all.MergedSource
 import eu.kanade.tachiyomi.ui.favourites.FavouritesData
 import eu.kanade.tachiyomi.ui.favourites.FavouritesTitlesRoute
+import eu.kanade.tachiyomi.ui.favourites.forCollection
 import eu.kanade.tachiyomi.util.chapter.getNextUnread
 import eu.kanade.tachiyomi.util.removeCovers
 import exh.favorites.FavoritesSyncHelper
@@ -182,13 +183,8 @@ class LibraryViewModel(
         fun create(collection: FavouritesTitlesRoute?): LibraryViewModel
     }
 
-    private val libraryPreferences = collection?.let {
-        if (it.anyTags.isNotEmpty()) {
-            defaultLibraryPreferences.forCloud()
-        } else {
-            defaultLibraryPreferences.forFavourites(it.list.frequent)
-        }
-    } ?: defaultLibraryPreferences
+    private val libraryPreferences = collection?.let { defaultLibraryPreferences.forCollection(it) }
+        ?: defaultLibraryPreferences
     // SY <--
 
     private val subscriberGate = SubscriberGate()
@@ -704,12 +700,11 @@ class LibraryViewModel(
             getLibraryManga.subscribe(),
             getLibraryItemPreferencesFlow(),
             downloadCache.changes.pausedWhileUnsubscribed(),
-            /* SY --> */ favouritesRepository.observe(),
-            libraryPreferences.tagAliases().changes(), /* SY <-- */
-        ) { allManga, preferences, _, /* SY --> */ snapshot, aliases /* SY <-- */ ->
+            /* SY --> */ favouritesRepository.observe(), /* SY <-- */
+        ) { allManga, preferences, _, /* SY --> */ snapshot /* SY <-- */ ->
             // SY -->
             val stats = snapshot.manga.associateBy { it.source_id to it.manga_url }
-            val favouritesData = collection?.let { FavouritesData(allManga.map { it.manga }, snapshot, aliases) }
+            val favouritesData = collection?.let { FavouritesData(allManga.map { it.manga }, snapshot) }
             val libraryManga = if (favouritesData == null) {
                 allManga
             } else {
@@ -1265,7 +1260,6 @@ class LibraryViewModel(
             val source: Category,
             val savedRules: Map<String, TagCategoryRule>,
             val savedViewState: TagOrganizerViewState,
-            val tagAliases: Map<String, String>,
         ) : Dialog
         data object SyncFavoritesWarning : Dialog
         data object SyncFavoritesConfirm : Dialog
@@ -1421,10 +1415,9 @@ class LibraryViewModel(
         val entries = currentState.libraryData.unfilteredFavorites.map { it.libraryManga }
         val preference = libraryPreferences.tagOrganizerViewState(source)
         val saved = preference.get()
-        val aliases = libraryPreferences.tagAliases().get()
         val viewState = saved.copy(
-            category = saved.category.withCurrentTags(entries.filter { source.id in it.categories }.organizerTags(aliases)),
-            library = saved.library.withCurrentTags(entries.organizerTags(aliases)),
+            category = saved.category.withCurrentTags(entries.filter { source.id in it.categories }.organizerTags()),
+            library = saved.library.withCurrentTags(entries.organizerTags()),
         )
         if (viewState != saved) preference.set(viewState)
         dialog.update {
@@ -1432,7 +1425,6 @@ class LibraryViewModel(
                 source,
                 libraryPreferences.tagCategoryRules(source).get(),
                 viewState,
-                libraryPreferences.tagAliases().get(),
             )
         }
     }

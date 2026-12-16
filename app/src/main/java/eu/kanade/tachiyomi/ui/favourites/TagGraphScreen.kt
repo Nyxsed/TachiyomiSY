@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -33,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -82,12 +84,14 @@ fun TagGraphScreen(route: TagGraphRoute) {
     val savedGraph = remember(data, route.id) { data?.graphs?.firstOrNull { it.id == route.id } }
 
     val favouritesOnly by remember(preferences) { preferences.tagGraphFavouritesOnly() }.collectAsState()
-    val sort by remember(preferences) { preferences.sort(FavouritesKind.TAGS) }.collectAsState()
+    val sort by remember(preferences) { preferences.graphEditorSort() }.collectAsState()
     val descending by remember(preferences, sort) {
-        preferences.sortDescending(FavouritesKind.TAGS, sort)
+        preferences.graphEditorSortDescending(sort)
     }.collectAsState()
-    val randomSeed by remember(preferences) { preferences.randomSeed(FavouritesKind.TAGS) }.collectAsState()
-    val display by remember(preferences) { preferences.display(FavouritesKind.TAGS) }.collectAsState()
+    val randomSeed by remember(preferences) { preferences.graphEditorRandomSeed() }.collectAsState()
+    val display by remember(preferences) { preferences.graphEditorDisplay() }.collectAsState()
+    val listState = rememberLazyListState()
+    val coroutineScope = rememberCoroutineScope()
 
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showSaveGraph by rememberSaveable { mutableStateOf(false) }
@@ -197,6 +201,7 @@ fun TagGraphScreen(route: TagGraphRoute) {
                         SegmentedButton(
                             selected = favouritesOnly,
                             onClick = {
+                                coroutineScope.launch { listState.scrollToItem(0) }
                                 graph.appScope.launch(Dispatchers.IO) { preferences.tagGraphFavouritesOnly().set(true) }
                             },
                             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
@@ -206,6 +211,7 @@ fun TagGraphScreen(route: TagGraphRoute) {
                         SegmentedButton(
                             selected = !favouritesOnly,
                             onClick = {
+                                coroutineScope.launch { listState.scrollToItem(0) }
                                 graph.appScope.launch(Dispatchers.IO) { preferences.tagGraphFavouritesOnly().set(false) }
                             },
                             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
@@ -312,6 +318,7 @@ fun TagGraphScreen(route: TagGraphRoute) {
             } else {
                 FastScrollLazyColumn(
                     modifier = Modifier.weight(1f),
+                    state = listState,
                     contentPadding = PaddingValues(bottom = 12.dp),
                 ) {
                     if (visibleEntries.isEmpty()) {
@@ -432,22 +439,24 @@ fun TagGraphScreen(route: TagGraphRoute) {
             display = display,
             onSortSelected = { mode ->
                 graph.appScope.launch(Dispatchers.IO) {
-                    preferences.sort(FavouritesKind.TAGS).set(mode)
-                    if (mode == FavouritesSort.RANDOM) preferences.randomSeed(FavouritesKind.TAGS).set(Random.nextInt())
+                    preferences.graphEditorSort().set(mode)
+                    if (mode == FavouritesSort.RANDOM) {
+                        preferences.graphEditorRandomSeed().set(Random.nextInt())
+                    }
                 }
             },
             onDirectionToggled = {
                 graph.appScope.launch(Dispatchers.IO) {
-                    preferences.sortDescending(FavouritesKind.TAGS, sort).set(!descending)
+                    preferences.graphEditorSortDescending(sort).set(!descending)
                 }
             },
             onReshuffled = {
                 graph.appScope.launch(Dispatchers.IO) {
-                    preferences.randomSeed(FavouritesKind.TAGS).set(Random.nextInt())
+                    preferences.graphEditorRandomSeed().set(Random.nextInt())
                 }
             },
             onDisplaySelected = { mode ->
-                graph.appScope.launch(Dispatchers.IO) { preferences.display(FavouritesKind.TAGS).set(mode) }
+                graph.appScope.launch(Dispatchers.IO) { preferences.graphEditorDisplay().set(mode) }
             },
             onDismissRequest = { showSettings = false },
         )

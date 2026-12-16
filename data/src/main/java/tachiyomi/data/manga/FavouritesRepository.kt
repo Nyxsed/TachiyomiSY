@@ -81,6 +81,22 @@ class FavouritesRepository(private val database: Database) {
     ) = database.transaction {
         val id = groupId ?: UUID.randomUUID().toString()
         val groupName = name.trim()
+        val keptLabels = (included + excluded)
+            .filter { it.referencedGroupId == null }
+            .mapTo(mutableSetOf()) { canonicalName(it.name) }
+        val removedLabels = if (groupId == null) {
+            emptyList()
+        } else {
+            labels().awaitAsList()
+                .filter {
+                    it.kind == kind &&
+                        it.groupId == id &&
+                        it.referencedGroupId == null &&
+                        canonicalName(it.name) !in keptLabels
+                }
+                .map { canonicalName(it.name) }
+                .distinct()
+        }
         queries.deleteGroups(kind, listOf(id))
         val mergedLabels = mutableListOf<String>()
         included.forEach {
@@ -93,6 +109,8 @@ class FavouritesRepository(private val database: Database) {
         }
         // Labels merged into a group are no longer favourites of their own.
         mergedLabels.distinct().chunked(500).forEach { queries.deleteLabels(kind, it) }
+        // Labels taken out of a group stay favourites on their own.
+        removedLabels.forEach { queries.addLabel(kind, it) }
         // Groups merged into this one are gone, their members now live here.
         absorbedGroupIds.chunked(500).forEach { queries.deleteGroups(kind, it) }
     }

@@ -76,7 +76,6 @@ fun OrganizeByTagDialog(
     libraryEntries: List<LibraryManga>,
     savedRules: Map<String, TagCategoryRule>,
     savedViewState: TagOrganizerViewState,
-    tagAliases: Map<String, String>,
     onDismissRequest: () -> Unit,
     onSaveRules: (Map<String, TagCategoryRule>) -> Unit,
     onSaveViewState: (TagOrganizerViewState) -> Unit,
@@ -102,15 +101,15 @@ fun OrganizeByTagDialog(
     val sourceEntries = remember(libraryEntries, source.id) {
         libraryEntries.filter { source.id in it.categories }
     }
-    val categoryTags = remember(sourceEntries, tagAliases) { sourceEntries.organizerTags(tagAliases) }
-    val libraryTags = remember(libraryEntries, tagAliases) { libraryEntries.organizerTags(tagAliases) }
+    val categoryTags = remember(sourceEntries) { sourceEntries.organizerTags() }
+    val libraryTags = remember(libraryEntries) { libraryEntries.organizerTags() }
     var viewState by remember { mutableStateOf(savedViewState) }
     // Rules saved before tags were folded to one spelling still name the tags they were made for.
-    val resolvedRules = remember(rules, tagAliases) {
-        rules.mapKeys { (tag, _) -> TagNames.resolve(tag, tagAliases) }
+    val resolvedRules = remember(rules) {
+        rules.mapKeys { (tag, _) -> TagNames.canonical(tag) }
     }
     fun setRule(key: String, rule: TagCategoryRule?) {
-        val withoutStale = rules.filterKeys { TagNames.resolve(it, tagAliases) != key }
+        val withoutStale = rules.filterKeys { TagNames.canonical(it) != key }
         rules = if (rule == null) withoutStale else withoutStale + (key to rule)
     }
     val showAllTags = viewState.showAllTags
@@ -152,11 +151,11 @@ fun OrganizeByTagDialog(
             onDispose { listState.currentTagPosition()?.let(::savePosition) }
         }
     }
-    val moves = remember(sourceEntries, targets, rules, tagAliases) {
+    val moves = remember(sourceEntries, targets, rules) {
         val targetUids = targets.associate { it.id to it.uid }
         sourceEntries.mapNotNull { entry ->
             val matches = entry.manga.genre.orEmpty().mapNotNull { genre ->
-                rules[TagNames.resolve(genre, tagAliases)]?.takeIf { targetUids[it.categoryId] == it.categoryUid }
+                rules[TagNames.canonical(genre)]?.takeIf { targetUids[it.categoryId] == it.categoryUid }
             }
             val priorityMatches = matches.filter { it.isPriority }
             val destinations = priorityMatches.ifEmpty { matches }.mapTo(mutableSetOf()) { it.categoryId }

@@ -14,7 +14,6 @@ import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import mihon.core.metro.AppCoroutineScope
 import tachiyomi.data.manga.FavouritesRepository
-import tachiyomi.domain.library.service.LibraryPreferences
 
 /**
  * SY-specific file
@@ -25,7 +24,6 @@ import tachiyomi.domain.library.service.LibraryPreferences
 @SingleIn(AppScope::class)
 class FavouritesDataSource(
     private val repository: FavouritesRepository,
-    libraryPreferences: LibraryPreferences,
     @AppCoroutineScope scope: CoroutineScope,
 ) {
     @Volatile
@@ -38,7 +36,7 @@ class FavouritesDataSource(
             normalized = true
         }
         emitAll(
-            combine(repository.library(), repository.observe(), libraryPreferences.tagAliases().changes(), ::FavouritesData),
+            combine(repository.library(), repository.observe(), ::FavouritesData),
         )
     }
         .flowOn(Dispatchers.Default)

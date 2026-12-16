@@ -22,15 +22,21 @@ import tachiyomi.domain.manga.model.Manga
 class LibraryPreferences private constructor(
     private val preferenceStore: PreferenceStore,
     private val listPrefix: String?,
+    private val sortPrefix: String?,
 ) {
     @Inject
-    constructor(preferenceStore: PreferenceStore) : this(preferenceStore, null)
+    constructor(preferenceStore: PreferenceStore) : this(preferenceStore, null, null)
 
-    fun forFavourites(frequent: Boolean) = LibraryPreferences(preferenceStore, if (frequent) "frequent_" else "favourites_")
+    fun forFavourites(frequent: Boolean, screenKey: String): LibraryPreferences {
+        val prefix = if (frequent) "frequent_" else "favourites_"
+        return LibraryPreferences(preferenceStore, prefix, "${prefix}${screenKey}_")
+    }
 
-    fun forCloud() = LibraryPreferences(preferenceStore, "cloud_")
+    fun forCloud(screenKey: String) = LibraryPreferences(preferenceStore, "cloud_", "cloud_${screenKey}_")
 
     private fun listKey(key: String) = listPrefix?.let { "$it$key" } ?: key
+
+    private fun sortKey(key: String) = sortPrefix?.let { "$it$key" } ?: key
     // SY <--
 
     // SY -->
@@ -48,15 +54,7 @@ class LibraryPreferences private constructor(
         { Json.decodeFromString(it) },
     )
 
-    /** Canonical tags that stand for another tag, see [TagNames][tachiyomi.domain.library.model.TagNames]. */
-    fun tagAliases(): Preference<Map<String, String>> = preferenceStore.getObjectFromString(
-        "library_tag_aliases",
-        emptyMap(),
-        { Json.encodeToString(it) },
-        { Json.decodeFromString(it) },
-    )
-
-    /** Tag pairs the user marked as different, so the merge suggestions leave them alone. */
+    /** Tag merge suggestions the user marked as different, so the merge suggestions leave them alone. */
     fun dismissedTagMerges(): Preference<Set<String>> = preferenceStore.getStringSet("library_dismissed_tag_merges")
     // SY <--
 
@@ -68,7 +66,7 @@ class LibraryPreferences private constructor(
     )
 
     val sortingMode: Preference<LibrarySort> = preferenceStore.getObjectFromString(
-        /* SY --> */ listKey("library_sorting_mode") /* SY <-- */,
+        /* SY --> */ sortKey("library_sorting_mode") /* SY <-- */,
         // SY -->
         when (listPrefix) {
             "frequent_" -> LibrarySort(LibrarySort.Type.ReadingFrequency, LibrarySort.Direction.Descending)
@@ -80,7 +78,7 @@ class LibraryPreferences private constructor(
         LibrarySort.Serializer::deserialize,
     )
 
-    val randomSortSeed: Preference<Int> = preferenceStore.getInt(/* SY --> */ listKey("library_random_sort_seed") /* SY <-- */, 0)
+    val randomSortSeed: Preference<Int> = preferenceStore.getInt(/* SY --> */ sortKey("library_random_sort_seed") /* SY <-- */, 0)
 
     val portraitColumns: Preference<Int> = preferenceStore.getInt(/* SY --> */ listKey("pref_library_columns_portrait_key") /* SY <-- */, 0)
 

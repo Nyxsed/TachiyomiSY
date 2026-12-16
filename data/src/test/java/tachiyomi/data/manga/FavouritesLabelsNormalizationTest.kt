@@ -152,6 +152,24 @@ class FavouritesLabelsNormalizationTest {
     }
 
     @Test
+    fun `removing a member from a group keeps it as a favourite label`() = runTest {
+        db.create()
+        repository.saveGroup(
+            "tag",
+            "group",
+            "Group",
+            listOf(Member("Drama"), Member("Comedy")),
+            emptyList(),
+            false,
+        )
+
+        repository.saveGroup("tag", "group", "Group", listOf(Member("Drama")), emptyList(), false)
+
+        labels().map { it.name to it.groupId } shouldContainExactlyInAnyOrder
+            listOf("drama" to "group", "comedy" to null)
+    }
+
+    @Test
     fun `resetting visits clears every manga`() = runTest {
         db.create()
         database.favouritesQueries.restoreManga(1, "/a", true, 7)

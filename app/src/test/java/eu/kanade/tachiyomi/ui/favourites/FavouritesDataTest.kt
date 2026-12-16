@@ -16,25 +16,6 @@ import tachiyomi.domain.manga.model.Manga
 class FavouritesDataTest {
 
     @Test
-    fun `dismissed merges include old pairs and unavailable tags and can be restored individually`() {
-        val data = FavouritesData(
-            library = emptyList(),
-            snapshot = FavouritesRepository.Snapshot(emptyList(), listOf(Label("tag", "Romance", "love", "Love"))),
-        )
-        val current = "group\u0000romance\u0000love"
-        val deleted = "group\u0000romance\u0000deleted"
-        val pair = "action\u0000actions"
-        val dismissed = setOf(current, deleted, pair)
-
-        data.dismissedTagMerges(dismissed) shouldBe listOf(
-            DismissedTagMerge(pair, "action", "actions"),
-            DismissedTagMerge(deleted, "romance", null),
-            DismissedTagMerge(current, "romance", "Love"),
-        )
-        data.dismissedTagMerges(dismissed - deleted).map { it.key } shouldBe listOf(pair, current)
-    }
-
-    @Test
     fun `grouped authors count a shared title once and members still have individual lists`() {
         val first = Manga.create().copy(id = 1, source = 42, url = "/a", ogAuthor = "Yamada, A. Yamada", ogGenre = listOf("Drama", "Драма"))
         val second = Manga.create().copy(id = 2, source = 42, url = "/b", ogAuthor = "A. Yamada", ogGenre = listOf("Драма"))
@@ -227,7 +208,7 @@ class FavouritesDataTest {
     }
 
     @Test
-    fun `aliases merge tag spellings in lists, groups and the tag graph`() {
+    fun `tags fold separators into one canonical label`() {
         val library = listOf(
             listOf("Sci-Fi"),
             listOf("Sci Fi", "Drama"),
@@ -244,21 +225,19 @@ class FavouritesDataTest {
                     Label("tag", "Drama"),
                 ),
             ),
-            aliases = mapOf("sci fi" to "science fiction"),
         )
 
         data.labels(FavouritesKind.TAGS, frequent = false).map { it.name to it.manga.size } shouldBe
-            listOf("drama" to 1, "science fiction" to 3)
-        data.tagNames() shouldBe listOf("drama", "science fiction")
+            listOf("drama" to 1, "sci fi" to 2)
         data.titles(
-            FavouritesTitlesRoute(FavouritesListRoute(FavouritesKind.TAGS, false), "science fiction", individual = true),
-        ).map { it.manga.id } shouldBe listOf(1L, 2L, 3L)
-        data.tagGraphEntries(true, listOf(TagGraphNode("Sci Fi")), FavouritesSort.NAME, false, 0)
-            .map { it.label.name to it.count } shouldBe listOf("drama" to 1, "science fiction" to 3)
+            FavouritesTitlesRoute(FavouritesListRoute(FavouritesKind.TAGS, false), "sci fi", individual = true),
+        ).map { it.manga.id } shouldBe listOf(1L, 2L)
+        data.tagGraphEntries(true, listOf(TagGraphNode("Sci-Fi")), FavouritesSort.NAME, false, 0)
+            .map { it.label.name to it.count } shouldBe listOf("drama" to 1, "sci fi" to 2)
     }
 
     @Test
-    fun `merge suggestions find near names and tags carried by the same titles`() {
+    fun `merge suggestions find near names for existing groups and never create new ones`() {
         val library = listOf(
             listOf("Science Fiction", "Drama"),
             listOf("Science Fiction", "Drama"),
@@ -272,19 +251,119 @@ class FavouritesDataTest {
         ).mapIndexed { index, tags ->
             Manga.create().copy(id = index + 1L, ogTitle = "Title ${index + 1}", ogGenre = tags)
         }
-        val data = FavouritesData(
+        FavouritesData(
             library = library,
             snapshot = FavouritesRepository.Snapshot(emptyList(), emptyList()),
+        ).tagMergeSuggestions(emptySet()) shouldBe emptyList()
+
+        val data = FavouritesData(
+            library = library,
+            snapshot = FavouritesRepository.Snapshot(
+                emptyList(),
+                listOf(Label("tag", "Science Fiction", "scifi", "Sci-Fi")),
+            ),
+        )
+        data.tagMergeSuggestions(emptySet()) shouldBe
+            listOf(TagGroupSuggestion("science ficton", "scifi", "Sci-Fi", 0))
+        data.tagMergeSuggestions(emptySet(), favouritesOnly = true) shouldBe emptyList()
+    }
+
+    @Test
+    fun `favourite-only merge suggestions can still offer a saved tag to a saved group`() {
+        val library = (1..3).map { index ->
+            Manga.create().copy(
+                id = index.toLong(),
+                ogTitle = "Title $index",
+                ogGenre = listOf("Romance", "Романтика"),
+            )
+        }
+        val snapshot = FavouritesRepository.Snapshot(
+            emptyList(),
+            listOf(
+                Label("tag", "Romance", "love", "Love"),
+                Label("tag", "Романтика"),
+            ),
+        )
+        val data = FavouritesData(library, snapshot)
+
+        data.tagMergeSuggestions(emptySet(), favouritesOnly = true) shouldBe
+            listOf(TagGroupSuggestion("романтика", "love", "Love", 3))
+    }
+
+    @Test
+    fun `a tag is offered to every matching group and skips groups that have it`() {
+        val library = (1..3).map { index ->
+            Manga.create().copy(
+                id = index.toLong(),
+                ogTitle = "Title $index",
+                ogGenre = listOf("Romance", "Романтика"),
+            )
+        }
+        val data = FavouritesData(
+            library = library,
+            snapshot = FavouritesRepository.Snapshot(
+                emptyList(),
+                listOf(
+                    Label("tag", "Romance", "love", "Love"),
+                    Label("tag", "Romance", "romance", "Romance group"),
+                    Label("tag", "Романтика", "excluded", "Excluded"),
+                    Label("tag", "Romance", "excluded", "Excluded", excluded = true),
+                ),
+            ),
         )
 
-        val all = data.tagMergeSuggestions(emptySet())
-        all.map { it.first to it.second } shouldBe listOf(
-            "science fiction" to "science ficton",
-            "romance" to "романтика",
+        val suggestions = data.tagMergeSuggestions(emptySet())
+        suggestions shouldBe listOf(
+            TagGroupSuggestion("романтика", "love", "Love", 3),
+            TagGroupSuggestion("романтика", "romance", "Romance group", 3),
         )
-        all.map { it.shared } shouldBe listOf(0, 3)
-        data.tagMergeSuggestions(setOf(tagPairKey("science fiction", "science ficton")))
-            .map { it.first to it.second } shouldBe listOf("romance" to "романтика")
+        val hidden = suggestions.first().key
+        data.tagMergeSuggestions(setOf(hidden)) shouldBe
+            listOf(TagGroupSuggestion("романтика", "romance", "Romance group", 3))
+    }
+
+    @Test
+    fun `dismissed merges include old pairs and unavailable tags and can be restored individually`() {
+        val data = FavouritesData(
+            library = emptyList(),
+            snapshot = FavouritesRepository.Snapshot(emptyList(), listOf(Label("tag", "Romance", "love", "Love"))),
+        )
+        val current = tagGroupSuggestionKey("romance", "love")
+        val deleted = tagGroupSuggestionKey("romance", "deleted")
+        val pair = "action\u0000actions"
+        val dismissed = setOf(current, deleted, pair)
+
+        data.dismissedTagMerges(dismissed) shouldBe listOf(
+            DismissedTagMerge(pair, "action", "actions"),
+            DismissedTagMerge(deleted, "romance", null),
+            DismissedTagMerge(current, "romance", "Love"),
+        )
+        data.dismissedTagMerges(dismissed - deleted).map { it.key } shouldBe listOf(pair, current)
+    }
+
+    @Test
+    fun `ungrouped tags are not offered as suggestions until a group exists`() {
+        val library = (1..6).map { index ->
+            val tags = when (index) {
+                in 1..3 -> listOf("Action", "Romance")
+                else -> listOf("Action", "Comedy")
+            }
+            Manga.create().copy(id = index.toLong(), ogTitle = "Title $index", ogGenre = tags)
+        }
+        val snapshot = FavouritesRepository.Snapshot(emptyList(), emptyList())
+        val data = FavouritesData(library, snapshot)
+
+        data.tagMergeSuggestions(emptySet()) shouldBe emptyList()
+
+        val created = FavouritesRepository.Snapshot(
+            emptyList(),
+            listOf(
+                Label("tag", "Action", "group", "Action"),
+                Label("tag", "Comedy", "group", "Action"),
+            ),
+        )
+        FavouritesData(library, created).tagMergeSuggestions(emptySet()) shouldBe
+            listOf(TagGroupSuggestion("romance", "group", "Action", 3))
     }
 
     @Test
@@ -345,6 +424,51 @@ class FavouritesDataTest {
         names(FavouritesSort.MANGA_COUNT, true) shouldBe listOf("Merged", "Drama group", "action")
         data.labels(FavouritesKind.TAGS, frequent = false, sort = FavouritesSort.RANDOM, randomSeed = 7)
             .map { it.name }.toSet() shouldBe setOf("Drama group", "Merged", "action")
+    }
+
+    @Test
+    fun `frequent tags and authors sort by total visits`() {
+        val first = Manga.create().copy(
+            id = 1,
+            source = 42,
+            url = "/a",
+            ogGenre = listOf("Action", "Comedy"),
+            ogAuthor = "Alice",
+        )
+        val second = Manga.create().copy(
+            id = 2,
+            source = 42,
+            url = "/b",
+            ogGenre = listOf("Action", "Drama"),
+            ogAuthor = "Alice",
+        )
+        val third = Manga.create().copy(
+            id = 3,
+            source = 42,
+            url = "/c",
+            ogGenre = listOf("Drama"),
+            ogAuthor = "Bob",
+        )
+        val data = FavouritesData(
+            library = listOf(first, second, third),
+            snapshot = FavouritesRepository.Snapshot(
+                manga = listOf(
+                    Favourites_manga(42, "/a", false, 3),
+                    Favourites_manga(42, "/b", false, 5),
+                    Favourites_manga(42, "/c", false, 10),
+                ),
+                labels = emptyList(),
+            ),
+        )
+
+        data.labels(FavouritesKind.TAGS, frequent = true, sort = FavouritesSort.VISITS, descending = true)
+            .map { it.name to it.visits } shouldBe listOf("drama" to 15L, "action" to 8L, "comedy" to 3L)
+        data.labels(FavouritesKind.TAGS, frequent = true, sort = FavouritesSort.VISITS, descending = false)
+            .map { it.name } shouldBe listOf("comedy", "action", "drama")
+        data.labels(FavouritesKind.AUTHORS, frequent = true, sort = FavouritesSort.VISITS, descending = true)
+            .map { it.name to it.visits } shouldBe listOf("bob" to 10L, "alice" to 8L)
+        data.labels(FavouritesKind.AUTHORS, frequent = true, sort = FavouritesSort.VISITS, descending = false)
+            .map { it.name } shouldBe listOf("alice", "bob")
     }
 
     @Test
@@ -412,6 +536,72 @@ class FavouritesDataTest {
         val favouritesCloud = data.tagCloud(favouritesOnly = true)
         favouritesCloud.tags.map { it.name } shouldBe listOf("action", "fantasy", "romance")
         favouritesCloud.blocks shouldBe emptyList()
+    }
+
+    @Test
+    fun `tag cloud options limit tags and hide common ones`() {
+        val library = (0 until 10).map { index ->
+            val tags = buildList {
+                if (index < 5) add("Common")
+                if (index < 4) add("Action")
+                if (index in 4..5) add("Drama")
+                if (index == 6) add("Niche")
+                if (index >= 7) add("Other")
+            }
+            Manga.create().copy(
+                id = index + 1L,
+                source = 42,
+                url = "/t${index + 1}",
+                ogTitle = "Title ${index + 1}",
+                ogGenre = tags,
+            )
+        }
+        val data = FavouritesData(library, FavouritesRepository.Snapshot(emptyList(), emptyList()))
+
+        data.tagCloud(false, TagCloudOptions(tagLimit = 2)).tags.map { it.name } shouldBe
+            listOf("common", "action")
+        data.tagCloud(false, TagCloudOptions(hideCommonTags = true)).tags.map { it.name } shouldBe
+            listOf("action", "other", "drama")
+        data.tagCloud(false, TagCloudOptions(minTagTitles = 1, tagLimit = 0)).tags.map { it.name } shouldBe
+            listOf("common", "action", "other", "drama", "niche")
+    }
+
+    @Test
+    fun `tag cloud sorts blocks by size or rarity`() {
+        val library = (0 until 40).map { index ->
+            val tags = when {
+                index < 3 -> listOf("Zeta", "Yota")
+                index < 5 -> listOf("Zeta")
+                index < 10 -> listOf("Alpha", "Beta")
+                else -> listOf("Filler $index")
+            }
+            Manga.create().copy(
+                id = index + 1L,
+                source = 42,
+                url = "/t${index + 1}",
+                ogTitle = "Title ${index + 1}",
+                ogGenre = tags,
+            )
+        }
+        val data = FavouritesData(library, FavouritesRepository.Snapshot(emptyList(), emptyList()))
+
+        data.tagCloud(false, TagCloudOptions(sort = TagCloudSort.SIZE)).blocks.map { it.topTags } shouldBe
+            listOf(listOf("alpha", "beta"), listOf("zeta", "yota"))
+        data.tagCloud(false, TagCloudOptions(sort = TagCloudSort.SPECIFICITY)).blocks.map { it.topTags } shouldBe
+            listOf(listOf("zeta", "yota"), listOf("alpha", "beta"))
+    }
+
+    @Test
+    fun `balanced preset matches the default cloud options`() {
+        tagCloudPresets shouldBe listOf(
+            TagCloudPreset.BALANCED,
+            TagCloudPreset.WIDE,
+            TagCloudPreset.NICHE,
+            TagCloudPreset.READING,
+            TagCloudPreset.SURPRISE,
+        )
+        TagCloudPreset.BALANCED.options shouldBe TagCloudOptions()
+        TagCloudPreset.BALANCED.nameTags shouldBe defaultTagCloudNameTags
     }
 
     @Test

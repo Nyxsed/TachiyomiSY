@@ -14,6 +14,7 @@ import eu.kanade.core.preference.asState
 import eu.kanade.domain.base.BasePreferences
 import eu.kanade.tachiyomi.data.track.TrackerManager
 import eu.kanade.tachiyomi.ui.favourites.FavouritesTitlesRoute
+import eu.kanade.tachiyomi.ui.favourites.forCollection
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.stateIn
@@ -53,13 +54,8 @@ class LibrarySettingsViewModel(
         fun create(collection: FavouritesTitlesRoute?): LibrarySettingsViewModel
     }
 
-    val libraryPreferences = collection?.let {
-        if (it.anyTags.isNotEmpty()) {
-            defaultLibraryPreferences.forCloud()
-        } else {
-            defaultLibraryPreferences.forFavourites(it.list.frequent)
-        }
-    } ?: defaultLibraryPreferences
+    val libraryPreferences = collection?.let { defaultLibraryPreferences.forCollection(it) }
+        ?: defaultLibraryPreferences
     val isCollection = collection != null
     // SY <--
 

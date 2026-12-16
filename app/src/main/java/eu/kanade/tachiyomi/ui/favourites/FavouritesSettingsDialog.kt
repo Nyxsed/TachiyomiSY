@@ -25,6 +25,7 @@ internal fun FavouritesSettingsDialog(
     sort: FavouritesSort,
     descending: Boolean,
     display: FavouritesDisplay,
+    showVisitsSort: Boolean = false,
     onSortSelected: (FavouritesSort) -> Unit,
     onDirectionToggled: () -> Unit,
     onReshuffled: () -> Unit,
@@ -59,6 +60,19 @@ internal fun FavouritesSettingsDialog(
                         }
                     },
                 )
+                if (showVisitsSort) {
+                    SortItem(
+                        label = stringResource(SYMR.strings.favourites_sort_visits),
+                        sortDescending = descending.takeIf { sort == FavouritesSort.VISITS },
+                        onClick = {
+                            if (sort == FavouritesSort.VISITS) {
+                                onDirectionToggled()
+                            } else {
+                                onSortSelected(FavouritesSort.VISITS)
+                            }
+                        },
+                    )
+                }
                 BaseSortItem(
                     label = stringResource(MR.strings.action_sort_random),
                     icon = MaterialSymbols.Rounded.Refresh.takeIf { sort == FavouritesSort.RANDOM },

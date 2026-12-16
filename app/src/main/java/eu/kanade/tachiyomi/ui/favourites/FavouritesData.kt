@@ -20,6 +20,7 @@ import tachiyomi.domain.library.model.LibraryGroup
 import tachiyomi.domain.library.model.SavedTagGraph
 import tachiyomi.domain.library.model.TagGraphNode
 import tachiyomi.domain.library.model.TagNames
+import tachiyomi.domain.library.service.LibraryPreferences
 import tachiyomi.domain.manga.model.Manga
 import kotlin.math.ceil
 import kotlin.math.ln
@@ -41,6 +42,28 @@ data class FavouritesTitlesRoute(
     val anyTags: List<String> = emptyList(),
     val starredOnly: Boolean = false,
 ) : NavKey
+
+internal fun LibraryPreferences.forCollection(collection: FavouritesTitlesRoute): LibraryPreferences =
+    if (collection.anyTags.isNotEmpty()) {
+        forCloud(collection.screenKey())
+    } else {
+        forFavourites(collection.list.frequent, collection.screenKey())
+    }
+
+private fun FavouritesTitlesRoute.screenKey(): String {
+    // Built from stable values: enum identity hashes change between launches, so the route's own hash would not persist.
+    val parts = buildList {
+        add("${list.kind.key}:${list.frequent}")
+        add("name:${name.orEmpty()}")
+        add("group:${groupId.orEmpty()}:$individual")
+        add("starred:$starredOnly")
+        tagNodes.sortedWith(compareBy({ it.name }, { it.groupId.orEmpty() }, { it.excluded })).forEach {
+            add("node:${it.name}:${it.groupId.orEmpty()}:${it.excluded}")
+        }
+        anyTags.sorted().forEach { add("tag:$it") }
+    }
+    return Integer.toHexString(parts.hashCode())
+}
 
 @Serializable
 data object TagGraphsRoute : NavKey
@@ -64,6 +87,7 @@ enum class FavouritesKind(val key: String) {
 enum class FavouritesSort(val defaultDescending: Boolean = false) {
     NAME,
     MANGA_COUNT(defaultDescending = true),
+    VISITS(defaultDescending = true),
     RANDOM,
 }
 
@@ -132,6 +156,7 @@ internal data class FavouritesTagGraphEntry(
     val manga: List<FavouritesManga>,
 ) {
     val count: Int get() = manga.size
+    val visits: Long get() = manga.sumOf { it.visits }
 }
 
 internal data class FavouritesTagGraph(
@@ -156,7 +181,8 @@ internal data class TagCloudBlock(
     val manga: List<FavouritesManga>,
 ) {
     val count: Int get() = manga.size
-    val topTags: List<String> get() = tags.take(cloudBlockNameTags)
+    val topTags: List<String> get() = topTags(defaultTagCloudNameTags)
+    fun topTags(nameCount: Int): List<String> = tags.take(nameCount)
 }
 
 internal data class TagCloud(
@@ -164,26 +190,31 @@ internal data class TagCloud(
     val tags: List<TagCloudTag>,
 )
 
-private const val cloudTagLimit = 40
-private const val cloudMinTagTitles = 2
 private const val cloudSmallLibrary = 10
-private const val cloudBlockNameTags = 3
-private const val cloudBlockLimit = 8
-private const val cloudBlockMaxTags = 8
-private const val cloudBlockMinShared = 3
-private const val cloudBlockMinJaccard = 0.3
-private const val cloudBlockMaxShare = 0.15
-private const val cloudBlockMinShare = 0.02
+private const val cloudCommonTagShare = 0.5
 
-/** Two tags that look like one tag, either by name or by the titles they carry. */
-internal data class TagMergeSuggestion(val first: String, val second: String, val shared: Int) {
-    val key: String get() = tagPairKey(first, second)
+/** A suggestion on the possible merges screen: add a tag to an existing group. */
+internal sealed interface TagMergeSuggestion {
+    val key: String
+    val shared: Int
 }
 
-internal fun tagPairKey(first: String, second: String): String =
-    if (first <= second) "$first\u0000$second" else "$second\u0000$first"
+/** A tag that looks like a tag already in [groupName], offered to be added to that group. */
+internal data class TagGroupSuggestion(
+    val tag: String,
+    val groupId: String,
+    val groupName: String,
+    override val shared: Int,
+) : TagMergeSuggestion {
+    override val key: String get() = tagGroupSuggestionKey(tag, groupId)
+}
+
+internal fun tagGroupSuggestionKey(tag: String, groupId: String): String =
+    "group\u0000$tag\u0000$groupId"
 
 internal data class DismissedTagMerge(val key: String, val tag: String, val target: String?)
+
+private data class TagMergeCandidate(val first: String, val second: String, val shared: Int)
 
 private fun pairKey(first: Int, second: Int, size: Int): Long =
     minOf(first, second).toLong() * size + maxOf(first, second)
@@ -191,7 +222,6 @@ private fun pairKey(first: Int, second: Int, size: Int): Long =
 internal class FavouritesData(
     library: List<Manga>,
     snapshot: FavouritesRepository.Snapshot,
-    private val aliases: Map<String, String> = emptyMap(),
 ) {
     private val savedManga = snapshot.manga.associateBy { it.source_id to it.manga_url }
     private val manga = library.map { title ->
@@ -200,7 +230,7 @@ internal class FavouritesData(
     }.sortedBy { it.manga.title.lowercase() }
     private val tagNamesByManga: List<List<String>> = manga.map { title ->
         title.manga.genre.orEmpty()
-            .map { TagNames.resolve(it, aliases) }
+            .map { TagNames.canonical(it) }
             .filter { it.isNotEmpty() }
             .distinct()
     }
@@ -214,8 +244,7 @@ internal class FavouritesData(
     private val tagNamesByMangaId: Map<Long, List<String>> by lazy {
         manga.withIndex().associate { (index, title) -> title.manga.id to tagNamesByManga[index] }
     }
-    private val cloudFavourites by lazy { buildTagCloud(favouritesOnly = true) }
-    private val cloudLibrary by lazy { buildTagCloud(favouritesOnly = false) }
+    private val cloudCache = mutableMapOf<Pair<Boolean, TagCloudOptions>, TagCloud>()
     private val specificities: Map<Long, Double> by lazy {
         val total = manga.size
         manga.withIndex().associate { (index, title) ->
@@ -267,6 +296,9 @@ internal class FavouritesData(
         FavouritesSort.NAME -> sortedBy { it.name.lowercase() }.let { if (descending) it.reversed() else it }
         FavouritesSort.MANGA_COUNT ->
             sortedWith(compareBy<FavouritesLabel> { it.manga.size }.thenBy { it.name.lowercase() })
+                .let { if (descending) it.reversed() else it }
+        FavouritesSort.VISITS ->
+            sortedWith(compareBy<FavouritesLabel> { it.visits }.thenBy { it.name.lowercase() })
                 .let { if (descending) it.reversed() else it }
         FavouritesSort.RANDOM -> shuffled(random)
     }
@@ -405,6 +437,9 @@ internal class FavouritesData(
             FavouritesSort.MANGA_COUNT ->
                 sortedWith(compareBy<FavouritesTagGraphEntry> { it.count }.thenBy { it.label.name.lowercase() })
                     .let { if (descending) it.reversed() else it }
+            FavouritesSort.VISITS ->
+                sortedWith(compareBy<FavouritesTagGraphEntry> { it.visits }.thenBy { it.label.name.lowercase() })
+                    .let { if (descending) it.reversed() else it }
             FavouritesSort.RANDOM -> shuffled(random)
         }
         return entries.filter { it.label.groupId != null }.ordered() +
@@ -439,6 +474,9 @@ internal class FavouritesData(
             FavouritesSort.MANGA_COUNT ->
                 entries.sortedWith(compareBy<FavouritesTagGraph> { it.count }.thenBy { it.graph.name.lowercase() })
                     .let { if (descending) it.reversed() else it }
+            FavouritesSort.VISITS ->
+                entries.sortedWith(compareBy<FavouritesTagGraph> { it.graph.visits }.thenBy { it.graph.name.lowercase() })
+                    .let { if (descending) it.reversed() else it }
             FavouritesSort.RANDOM -> entries.shuffled(random)
         }
     }
@@ -446,7 +484,7 @@ internal class FavouritesData(
     private fun nodeManga(node: TagGraphNode): List<FavouritesManga> {
         val groupId = node.groupId
         return if (groupId == null) {
-            tags[TagNames.resolve(node.name, aliases)].orEmpty()
+            tags[TagNames.canonical(node.name)].orEmpty()
         } else {
             tagGroup(groupId)?.manga.orEmpty()
         }
@@ -472,17 +510,20 @@ internal class FavouritesData(
     fun tagSpecificities(): Map<Long, Double> = specificities
 
     /** Tags and the blocks they form, either across the starred titles or across the whole library. */
-    fun tagCloud(favouritesOnly: Boolean): TagCloud = if (favouritesOnly) cloudFavourites else cloudLibrary
+    fun tagCloud(favouritesOnly: Boolean, options: TagCloudOptions = TagCloudOptions()): TagCloud =
+        synchronized(cloudCache) {
+            cloudCache.getOrPut(favouritesOnly to options) { buildTagCloud(favouritesOnly, options) }
+        }
 
     private fun titlesWithAnyTag(names: List<String>, starredOnly: Boolean): List<FavouritesManga> {
-        val wanted = names.mapTo(mutableSetOf()) { TagNames.resolve(it, aliases) }
+        val wanted = names.mapTo(mutableSetOf()) { TagNames.canonical(it) }
         return manga.filter { title ->
             (!starredOnly || title.starred) &&
                 tagNamesByMangaId[title.manga.id].orEmpty().any { it in wanted }
         }
     }
 
-    private fun buildTagCloud(favouritesOnly: Boolean): TagCloud {
+    private fun buildTagCloud(favouritesOnly: Boolean, options: TagCloudOptions): TagCloud {
         val universe = if (favouritesOnly) manga.filter { it.starred } else manga
         val total = universe.size
         if (total == 0) return TagCloud(emptyList(), emptyList())
@@ -498,26 +539,35 @@ internal class FavouritesData(
                 if (title.visits > 0) visitedCounts[name] = (visitedCounts[name] ?: 0) + 1
             }
         }
-        val minTitles = if (total >= cloudSmallLibrary) cloudMinTagTitles else 1
-        val names = counts.keys.filter { counts.getValue(it) >= minTitles }.sorted()
+        val minTitles = if (total >= cloudSmallLibrary) options.minTagTitles else 1
+        val names = counts.keys.filter { name ->
+            val count = counts.getValue(name)
+            count >= minTitles &&
+                (!options.hideCommonTags || count.toDouble() / total < cloudCommonTagShare)
+        }.sorted()
         if (names.isEmpty()) return TagCloud(emptyList(), emptyList())
 
         fun weight(name: String): Double {
             val count = counts.getValue(name)
             val starShare = (starredCounts[name] ?: 0).toDouble() / count
             val visitShare = (visitedCounts[name] ?: 0).toDouble() / count
-            return ln(1.0 + count) * (1.0 + starShare + visitShare)
+            val rarity = 1.0 - count.toDouble() / total
+            val factors = options.frequencyWeight +
+                options.favouriteWeight * starShare +
+                options.readingWeight * visitShare +
+                options.rarityWeight * rarity
+            return ln(1.0 + count) * factors
         }
 
-        val cloudTags = names
+        val rankedTags = names
             .map { TagCloudTag(it, counts.getValue(it), weight(it)) }
             .sortedWith(
                 compareByDescending<TagCloudTag> { it.weight }
                     .thenByDescending { it.count }
                     .thenBy { it.name },
             )
-            .take(cloudTagLimit)
-        return TagCloud(buildTagBlocks(names, counts, titleTags, universe, total), cloudTags)
+        val cloudTags = if (options.tagLimit > 0) rankedTags.take(options.tagLimit) else rankedTags
+        return TagCloud(buildTagBlocks(names, counts, titleTags, universe, total, options), cloudTags)
     }
 
     private fun buildTagBlocks(
@@ -526,8 +576,10 @@ internal class FavouritesData(
         titleTags: List<Pair<FavouritesManga, List<String>>>,
         universe: List<FavouritesManga>,
         total: Int,
+        options: TagCloudOptions,
     ): List<TagCloudBlock> {
-        if (names.size < 2 || total < cloudBlockMinShared) return emptyList()
+        val minShared = options.strictness.minShared
+        if (names.size < 2 || total < minShared) return emptyList()
         val positions = names.withIndex().associate { (position, name) -> name to position }
         val sizes = IntArray(names.size) { counts.getValue(names[it]) }
         val titlesByTag = Array(names.size) { mutableSetOf<Long>() }
@@ -546,12 +598,12 @@ internal class FavouritesData(
         data class Edge(val first: Int, val second: Int, val jaccard: Double, val shared: Int)
 
         val edges = shared.mapNotNull { (key, count) ->
-            if (count < cloudBlockMinShared) return@mapNotNull null
+            if (count < minShared) return@mapNotNull null
             val first = (key / names.size).toInt()
             val second = (key % names.size).toInt()
             val union = sizes[first] + sizes[second] - count
             val jaccard = count.toDouble() / union
-            if (jaccard < cloudBlockMinJaccard) null else Edge(first, second, jaccard, count)
+            if (jaccard < options.strictness.minJaccard) null else Edge(first, second, jaccard, count)
         }.sortedWith(
             compareByDescending<Edge> { it.jaccard }
                 .thenByDescending { it.shared }
@@ -559,8 +611,8 @@ internal class FavouritesData(
                 .thenBy { names[it.second] },
         )
 
-        val maxBlockTitles = maxOf(4, (total * cloudBlockMaxShare).toInt())
-        val minBlockTitles = maxOf(2, ceil(total * cloudBlockMinShare).toInt())
+        val maxBlockTitles = maxOf(4, (total * options.blockSize.maxShare).toInt())
+        val minBlockTitles = maxOf(2, ceil(total * options.blockSize.minShare).toInt())
         val parents = IntArray(names.size) { it }
         val blockTags = Array(names.size) { mutableListOf(it) }
         val blockTitles = Array(names.size) { titlesByTag[it] }
@@ -577,7 +629,7 @@ internal class FavouritesData(
             val first = root(edge.first)
             val second = root(edge.second)
             if (first == second) continue
-            if (blockTags[first].size + blockTags[second].size > cloudBlockMaxTags) continue
+            if (blockTags[first].size + blockTags[second].size > options.maxBlockTags) continue
             val smaller = if (blockTitles[first].size <= blockTitles[second].size) first else second
             val larger = if (smaller == first) second else first
             val added = blockTitles[smaller].count { it !in blockTitles[larger] }
@@ -598,31 +650,63 @@ internal class FavouritesData(
                 .sortedWith(compareByDescending<String> { counts.getValue(it) }.thenBy { it })
             blocks += TagCloudBlock(blockNames, universe.filter { it.manga.id in titleIds })
         }
-        return blocks
-            .sortedWith(
+        fun rarity(block: TagCloudBlock): Double =
+            block.tags.sumOf { 1.0 - counts.getValue(it).toDouble() / total } / block.tags.size
+
+        fun interestingness(block: TagCloudBlock): Double {
+            val indexes = block.tags.map { positions.getValue(it) }
+            var cohesion = 0.0
+            var pairs = 0
+            for (first in indexes.indices) {
+                for (second in first + 1 until indexes.size) {
+                    val left = indexes[first]
+                    val right = indexes[second]
+                    val common = shared[pairKey(left, right, names.size)] ?: 0
+                    val union = sizes[left] + sizes[right] - common
+                    if (union > 0) cohesion += common.toDouble() / union
+                    pairs++
+                }
+            }
+            return rarity(block) * (0.5 + if (pairs > 0) cohesion / pairs else 0.0)
+        }
+
+        val ordered = when (options.sort) {
+            TagCloudSort.SIZE -> blocks.sortedWith(
                 compareByDescending<TagCloudBlock> { it.count }
                     .thenByDescending { it.tags.size }
                     .thenBy { it.tags.first() },
             )
-            .take(cloudBlockLimit)
+            TagCloudSort.SPECIFICITY -> blocks.sortedWith(
+                compareByDescending<TagCloudBlock> { rarity(it) }
+                    .thenByDescending { it.count }
+                    .thenByDescending { it.tags.size }
+                    .thenBy { it.tags.first() },
+            )
+            TagCloudSort.INTERESTING -> blocks.sortedWith(
+                compareByDescending<TagCloudBlock> { interestingness(it) }
+                    .thenByDescending { it.count }
+                    .thenByDescending { it.tags.size }
+                    .thenBy { it.tags.first() },
+            )
+            TagCloudSort.RANDOM -> blocks.shuffled(Random(options.randomSeed))
+        }
+        return ordered.take(maxTagCloudBlocks)
     }
 
     fun addedLabels(kind: FavouritesKind): Set<String> = savedByKind[kind.key].orEmpty()
         .filter { it.referencedGroupId == null }
         .mapTo(mutableSetOf()) { labelKey(kind, it.name) }
 
-    /** Every tag in the library and every saved one, for picking a tag to merge another one into. */
-    fun tagNames(): List<String> = (tags.keys + addedLabels(FavouritesKind.TAGS))
-        .filter { it.isNotEmpty() }
-        .sorted()
-
     /**
-     * Tag pairs that are worth merging: names differing by a typo or a word, or tags carried by nearly the
-     * same titles, which is how a translation and its original show up. [dismissed] holds pairs the user
-     * already said are different.
+     * Tags that look like they belong in an existing group. Names differing by a typo or a word, and tags
+     * carried by nearly the same titles, are candidates, which is how a translation and its original show up.
+     * [dismissed] holds suggestions the user said are different.
      */
-    fun tagMergeSuggestions(dismissed: Set<String>): List<TagMergeSuggestion> =
-        tagMergeCandidates.filterNot { it.key in dismissed }
+    fun tagMergeSuggestions(
+        dismissed: Set<String>,
+        favouritesOnly: Boolean = false,
+    ): List<TagMergeSuggestion> =
+        cachedTagMergeSuggestions(favouritesOnly).filterNot { it.key in dismissed }
 
     fun dismissedTagMerges(keys: Set<String>): List<DismissedTagMerge> {
         val groupNames = savedTags.associate { it.groupId to it.name }
@@ -637,15 +721,76 @@ internal class FavouritesData(
         }.sortedWith(compareBy({ it.tag }, { it.target }))
     }
 
-    private val tagMergeCandidates: List<TagMergeSuggestion> by lazy { computeTagMergeCandidates() }
+    private val tagMergeCache = mutableMapOf<Boolean, List<TagMergeSuggestion>>()
+
+    private fun cachedTagMergeSuggestions(favouritesOnly: Boolean): List<TagMergeSuggestion> =
+        synchronized(tagMergeCache) {
+            tagMergeCache.getOrPut(favouritesOnly) { computeTagMergeSuggestions(favouritesOnly) }
+        }
+
+    private fun computeTagMergeSuggestions(favouritesOnly: Boolean): List<TagMergeSuggestion> {
+        val candidates = computeTagMergeCandidates(favouritesOnly)
+        if (candidates.isEmpty()) return emptyList()
+
+        data class GroupTags(
+            val groupId: String,
+            val groupName: String,
+            val included: Set<String>,
+            val excluded: Set<String>,
+        ) {
+            fun contains(tag: String): Boolean = tag in included || tag in excluded
+        }
+
+        val groups = savedTags.mapNotNull { group ->
+            val groupId = group.groupId ?: return@mapNotNull null
+            GroupTags(
+                groupId = groupId,
+                groupName = group.name,
+                included = group.members
+                    .filter { it.referencedGroupId == null }
+                    .mapTo(mutableSetOf()) { TagNames.canonical(it.name) },
+                excluded = group.excluded
+                    .filter { it.referencedGroupId == null }
+                    .mapTo(mutableSetOf()) { TagNames.canonical(it.name) },
+            )
+        }.sortedBy { it.groupName.lowercase() }
+        val groupsByTag = mutableMapOf<String, MutableList<GroupTags>>()
+        for (group in groups) {
+            for (tag in group.included) {
+                groupsByTag.getOrPut(tag) { mutableListOf() }.add(group)
+            }
+        }
+        val suggestions = LinkedHashMap<String, TagMergeSuggestion>()
+        fun offerGroup(tag: String, group: GroupTags, shared: Int) {
+            if (group.contains(tag)) return
+            val suggestion = TagGroupSuggestion(tag, group.groupId, group.groupName, shared)
+            suggestions.putIfAbsent(suggestion.key, suggestion)
+        }
+        for (candidate in candidates) {
+            groupsByTag[candidate.first].orEmpty().forEach { group ->
+                offerGroup(candidate.second, group, candidate.shared)
+            }
+            groupsByTag[candidate.second].orEmpty().forEach { group ->
+                offerGroup(candidate.first, group, candidate.shared)
+            }
+        }
+        return suggestions.values.toList()
+    }
 
     /**
      * Shared titles are counted once per title rather than by intersecting every pair of tag sets, and names
      * are compared only inside a bucket of the same first letters, so a library with thousands of tags stays
      * cheap enough to scan on a background thread.
      */
-    private fun computeTagMergeCandidates(): List<TagMergeSuggestion> {
-        val names = tags.keys.filter { it.isNotEmpty() }.sorted()
+    private fun computeTagMergeCandidates(favouritesOnly: Boolean): List<TagMergeCandidate> {
+        val available = if (favouritesOnly) {
+            savedByKind[FavouritesKind.TAGS.key].orEmpty()
+                .filter { it.referencedGroupId == null }
+                .mapTo(mutableSetOf()) { labelKey(FavouritesKind.TAGS, it.name) }
+        } else {
+            tags.keys
+        }
+        val names = available.filter { it.isNotEmpty() && it in tags }.sorted()
         if (names.size < 2) return emptyList()
         val positions = names.withIndex().associate { (position, name) -> name to position }
         val sizes = IntArray(names.size) { tags.getValue(names[it]).size }
@@ -681,7 +826,7 @@ internal class FavouritesData(
             }
         }
 
-        val candidates = HashMap<Long, TagMergeSuggestion>()
+        val candidates = HashMap<Long, TagMergeCandidate>()
         val scores = HashMap<Long, Double>()
         for ((key, count) in shared) {
             val first = (key / names.size).toInt()
@@ -690,20 +835,20 @@ internal class FavouritesData(
             if (smallest < 3) continue
             val overlap = count.toDouble() / smallest
             if (overlap < 0.9) continue
-            candidates[key] = TagMergeSuggestion(names[first], names[second], count)
+            candidates[key] = TagMergeCandidate(names[first], names[second], count)
             scores[key] = overlap
         }
         for (key in similar) {
             val first = (key / names.size).toInt()
             val second = (key % names.size).toInt()
             if (minOf(sizes[first], sizes[second]) < 2) continue
-            candidates.putIfAbsent(key, TagMergeSuggestion(names[first], names[second], shared[key] ?: 0))
+            candidates.putIfAbsent(key, TagMergeCandidate(names[first], names[second], shared[key] ?: 0))
             scores[key] = (scores[key] ?: 0.0) + 2.0
         }
 
-        return candidates.map { (key, suggestion) -> key to suggestion }
+        return candidates.map { (key, candidate) -> key to candidate }
             .sortedWith(
-                compareByDescending<Pair<Long, TagMergeSuggestion>> { scores.getValue(it.first) }
+                compareByDescending<Pair<Long, TagMergeCandidate>> { scores.getValue(it.first) }
                     .thenByDescending { it.second.shared }
                     .thenBy { it.first },
             )
@@ -711,7 +856,7 @@ internal class FavouritesData(
     }
 
     private fun labelKey(kind: FavouritesKind, name: String): String =
-        if (kind == FavouritesKind.TAGS) TagNames.resolve(name, aliases) else canonicalLabelName(name)
+        if (kind == FavouritesKind.TAGS) TagNames.canonical(name) else canonicalLabelName(name)
 
     private fun index(kind: FavouritesKind) = if (kind == FavouritesKind.TAGS) tags else authors
 

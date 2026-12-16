@@ -93,10 +93,6 @@
         <item quantity="one">%1$d duplicate</item>
         <item quantity="other">%1$d duplicates</item>
     </plurals>
-    <plurals name="favourites_aliases_count">
-        <item quantity="one">%1$d merged tag</item>
-        <item quantity="other">%1$d merged tags</item>
-    </plurals>
     <plurals name="favourites_merges_shared">
         <item quantity="one">%1$d shared title</item>
         <item quantity="other">%1$d shared titles</item>

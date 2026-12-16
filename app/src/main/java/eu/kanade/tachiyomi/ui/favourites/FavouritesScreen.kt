@@ -70,10 +70,8 @@ import mihon.icons.materialsymbols.automirroredrounded.Label
 import mihon.icons.materialsymbols.automirroredrounded.Sort
 import mihon.icons.materialsymbols.rounded.Add
 import mihon.icons.materialsymbols.rounded.Book
-import mihon.icons.materialsymbols.rounded.Delete
 import mihon.icons.materialsymbols.rounded.DeleteSweep
 import mihon.icons.materialsymbols.rounded.Edit
-import mihon.icons.materialsymbols.rounded.Explore
 import mihon.icons.materialsymbols.rounded.Person
 import mihon.icons.sy.materialsymbols.SYMaterialSymbols
 import mihon.icons.sy.materialsymbols.automirroredrounded.CallMerge
@@ -146,7 +144,20 @@ fun FavouritesTab() {
                     )
                 }
                 item {
-                    TagCloudPreview(onOpen = { navigator.push(TagCloudRoute) })
+                    TagCloudPreview(
+                        data = data,
+                        onOpenAll = { navigator.push(TagCloudRoute) },
+                        onOpenCloud = { name, tags, favouritesOnly ->
+                            navigator.push(
+                                FavouritesTitlesRoute(
+                                    list = FavouritesListRoute(FavouritesKind.TAGS, frequent = false),
+                                    name = name,
+                                    anyTags = tags,
+                                    starredOnly = favouritesOnly,
+                                ),
+                            )
+                        },
+                    )
                 }
             }
         }
@@ -198,9 +209,13 @@ private fun FavouritesPreview(
                     }
                 }
                 for (kind in listOf(FavouritesKind.TAGS, FavouritesKind.AUTHORS)) {
-                    val sort by remember(preferences, kind) { preferences.sort(kind) }.collectAsState()
-                    val descending by remember(preferences, kind, sort) { preferences.sortDescending(kind, sort) }.collectAsState()
-                    val randomSeed by remember(preferences, kind) { preferences.randomSeed(kind) }.collectAsState()
+                    val sort by remember(preferences, kind, frequent) { preferences.sort(kind, frequent) }.collectAsState()
+                    val descending by remember(preferences, kind, sort, frequent) {
+                        preferences.sortDescending(kind, sort, frequent)
+                    }.collectAsState()
+                    val randomSeed by remember(preferences, kind, frequent) {
+                        preferences.randomSeed(kind, frequent)
+                    }.collectAsState()
                     val preview = remember(data, kind, frequent, sort, descending, randomSeed) {
                         data.labels(kind, frequent, sort, descending, randomSeed).take(2).joinToString { it.name }
                     }
@@ -254,17 +269,53 @@ private fun TagGraphPreview(
 
 private const val graphPreviewCount = 3
 
+private const val cloudPreviewCount = 3
+
 @Composable
-private fun TagCloudPreview(onOpen: () -> Unit) {
-    Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
-        ListItem(
-            headlineContent = { Text(stringResource(SYMR.strings.favourites_tag_cloud)) },
-            supportingContent = { Text(stringResource(SYMR.strings.favourites_tag_cloud_summary)) },
-            leadingContent = { Icon(MaterialSymbols.Rounded.Explore, contentDescription = null) },
-            trailingContent = { Icon(MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null) },
-            colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surfaceContainer),
-            modifier = Modifier.clickable(role = Role.Button, onClick = onOpen),
-        )
+private fun TagCloudPreview(
+    data: FavouritesData,
+    onOpenAll: () -> Unit,
+    onOpenCloud: (name: String, tags: List<String>, favouritesOnly: Boolean) -> Unit,
+) {
+    val context = LocalContext.current
+    val preferences = context.appGraph.favouritesPreferences
+    val favouritesOnly by remember(preferences) { preferences.tagCloudFavouritesOnly() }.collectAsState()
+    val settings = rememberTagCloudSettings(preferences)
+    val cloud by produceState(initialValue = null as TagCloud?, data, favouritesOnly, settings.options) {
+        value = withContext(Dispatchers.Default) { data.tagCloud(favouritesOnly, settings.options) }
+    }
+    val blocks = cloud?.blocks.orEmpty().take(cloudPreviewCount)
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(SYMR.strings.favourites_tag_cloud),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.weight(1f).padding(bottom = 8.dp),
+            )
+            IconButton(onClick = onOpenAll) {
+                Icon(MaterialSymbols.AutoMirroredRounded.ArrowForward, contentDescription = null)
+            }
+        }
+        if (blocks.isNotEmpty()) {
+            Surface(shape = MaterialTheme.shapes.medium, color = MaterialTheme.colorScheme.surfaceContainer) {
+                Column {
+                    for (block in blocks) {
+                        TagCloudBlockItem(
+                            block = block,
+                            nameTags = settings.nameTags,
+                            onClick = {
+                                onOpenCloud(
+                                    block.topTags(settings.nameTags).joinToString(" · "),
+                                    block.tags,
+                                    favouritesOnly,
+                                )
+                            },
+                            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -317,14 +368,20 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
     val mergeTitle = stringResource(
         if (isTagList) SYMR.strings.favourites_merge_tags else SYMR.strings.favourites_merge_authors,
     )
-    val tagAliases by remember(libraryPreferences) { libraryPreferences.tagAliases() }.collectAsState()
     val dismissedMerges by remember(libraryPreferences) { libraryPreferences.dismissedTagMerges() }.collectAsState()
-    val sort by remember(preferences, route.kind) { preferences.sort(route.kind) }.collectAsState()
-    val descending by remember(preferences, route.kind, sort) {
-        preferences.sortDescending(route.kind, sort)
+    val mergeFavouritesOnly by remember(preferences) { preferences.tagMergeFavouritesOnly() }.collectAsState()
+    val sort by remember(preferences, route.kind, route.frequent) {
+        preferences.sort(route.kind, route.frequent)
     }.collectAsState()
-    val randomSeed by remember(preferences, route.kind) { preferences.randomSeed(route.kind) }.collectAsState()
-    val display by remember(preferences, route.kind) { preferences.display(route.kind) }.collectAsState()
+    val descending by remember(preferences, route.kind, sort, route.frequent) {
+        preferences.sortDescending(route.kind, sort, route.frequent)
+    }.collectAsState()
+    val randomSeed by remember(preferences, route.kind, route.frequent) {
+        preferences.randomSeed(route.kind, route.frequent)
+    }.collectAsState()
+    val display by remember(preferences, route.kind, route.frequent) {
+        preferences.display(route.kind, route.frequent)
+    }.collectAsState()
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf<String?>(null) }
     var showPicker by rememberSaveable { mutableStateOf(false) }
@@ -332,8 +389,6 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
     var editingGroupId by rememberSaveable { mutableStateOf<String?>(null) }
     var newGroupMembers by rememberSaveable { mutableStateOf<ArrayList<Member>?>(null) }
     var merging by remember { mutableStateOf<MergingGroups?>(null) }
-    var aliasSource by rememberSaveable { mutableStateOf<String?>(null) }
-    var showAliases by rememberSaveable { mutableStateOf(false) }
     val labels = remember(data, route, sort, descending, randomSeed) {
         data?.labels(route.kind, route.frequent, sort, descending, randomSeed).orEmpty()
     }
@@ -353,8 +408,15 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
     }
     val selectedGroup = selection.singleOrNull()?.groupId
     // Counting pairs walks every tag of the library, so it stays off the main thread.
-    val mergeCount by produceState(initialValue = null as Int?, data, dismissedMerges) {
-        value = withContext(Dispatchers.Default) { data?.tagMergeSuggestions(dismissedMerges)?.size }
+    val mergeCount by produceState(
+        initialValue = null as Int?,
+        data,
+        dismissedMerges,
+        mergeFavouritesOnly,
+    ) {
+        value = withContext(Dispatchers.Default) {
+            data?.tagMergeSuggestions(dismissedMerges, mergeFavouritesOnly)?.size
+        }
     }
 
     BackHandler(enabled = selection.isNotEmpty()) { selected = emptySet() }
@@ -415,17 +477,6 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
                                 Text(stringResource(SYMR.strings.favourites_split_tags))
                             }
                         }
-                        val plainTag = selection.singleOrNull()?.takeIf { isTagList && it.groupId == null }
-                        if (plainTag != null) {
-                            TextButton(
-                                onClick = {
-                                    aliasSource = plainTag.name
-                                    selected = emptySet()
-                                },
-                            ) {
-                                Text(stringResource(SYMR.strings.favourites_alias_merge_into))
-                            }
-                        }
                         TextButton(
                             onClick = {
                                 val names = selection.filter { it.groupId == null }.map { it.name }
@@ -448,9 +499,6 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
                 if (route.frequent) item { AllTimeLabel() }
                 if (isTagList) {
                     item { MergesRow(mergeCount, onClick = { navigator.push(TagMergesRoute) }) }
-                }
-                if (isTagList && tagAliases.isNotEmpty()) {
-                    item { AliasesRow(tagAliases.size, onClick = { showAliases = true }) }
                 }
                 if (visibleLabels.isEmpty()) {
                     item {
@@ -577,49 +625,31 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
             sort = sort,
             descending = descending,
             display = display,
+            showVisitsSort = route.frequent,
             onSortSelected = { mode ->
                 graph.appScope.launch(Dispatchers.IO) {
-                    preferences.sort(route.kind).set(mode)
-                    if (mode == FavouritesSort.RANDOM) preferences.randomSeed(route.kind).set(Random.nextInt())
+                    preferences.sort(route.kind, route.frequent).set(mode)
+                    if (mode == FavouritesSort.RANDOM) {
+                        preferences.randomSeed(route.kind, route.frequent).set(Random.nextInt())
+                    }
                 }
             },
             onDirectionToggled = {
                 graph.appScope.launch(Dispatchers.IO) {
-                    preferences.sortDescending(route.kind, sort).set(!descending)
+                    preferences.sortDescending(route.kind, sort, route.frequent).set(!descending)
                 }
             },
             onReshuffled = {
-                graph.appScope.launch(Dispatchers.IO) { preferences.randomSeed(route.kind).set(Random.nextInt()) }
-            },
-            onDisplaySelected = { mode ->
-                graph.appScope.launch(Dispatchers.IO) { preferences.display(route.kind).set(mode) }
-            },
-            onDismissRequest = { showSettings = false },
-        )
-    }
-
-    val aliasTag = aliasSource
-    if (data != null && aliasTag != null) {
-        TagAliasPicker(
-            source = aliasTag,
-            names = data.tagNames(),
-            onPick = { target ->
-                graph.appScope.launch(Dispatchers.IO) { libraryPreferences.mergeTags(aliasTag, target) }
-                aliasSource = null
-            },
-            onDismiss = { aliasSource = null },
-        )
-    }
-
-    if (showAliases) {
-        TagAliasesDialog(
-            aliases = tagAliases,
-            onRemove = { from ->
                 graph.appScope.launch(Dispatchers.IO) {
-                    libraryPreferences.tagAliases().set(libraryPreferences.tagAliases().get() - from)
+                    preferences.randomSeed(route.kind, route.frequent).set(Random.nextInt())
                 }
             },
-            onDismiss = { showAliases = false },
+            onDisplaySelected = { mode ->
+                graph.appScope.launch(Dispatchers.IO) {
+                    preferences.display(route.kind, route.frequent).set(mode)
+                }
+            },
+            onDismissRequest = { showSettings = false },
         )
     }
 
@@ -639,6 +669,9 @@ fun FavouritesListScreen(route: FavouritesListRoute) {
                     merging = null
                 },
                 onOpenMember = { member ->
+                    editingGroupId = null
+                    newGroupMembers = null
+                    merging = null
                     navigator.push(
                         FavouritesTitlesRoute(route, member.name, member.referencedGroupId, individual = member.referencedGroupId == null),
                     )
@@ -858,7 +891,7 @@ internal fun LabelPreviews(previews: List<FavouritesManga>, onOpenManga: (Long) 
 }
 
 /** The shortest name of the merged labels, as the merged group is usually named after the narrowest one. */
-private fun defaultGroupName(members: List<Member>): String =
+internal fun defaultGroupName(members: List<Member>): String =
     members.minWithOrNull(compareBy({ it.name.length }, { it.name }))?.name.orEmpty()
 
 private data class MergingGroups(val group: FavouritesLabel, val absorbedGroupIds: List<String>)
@@ -963,94 +996,6 @@ private fun MergesRow(count: Int?, onClick: () -> Unit) {
             null
         },
         modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
-    )
-}
-
-@Composable
-private fun AliasesRow(count: Int, onClick: () -> Unit) {
-    ListItem(
-        headlineContent = {
-            Text(pluralStringResource(SYMR.plurals.favourites_aliases_count, count, count))
-        },
-        leadingContent = {
-            Icon(SYMaterialSymbols.AutoMirroredRounded.CallMerge, contentDescription = null)
-        },
-        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
-    )
-}
-
-@Composable
-private fun TagAliasPicker(
-    source: String,
-    names: List<String>,
-    onPick: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    var query by rememberSaveable { mutableStateOf("") }
-    val visible = remember(names, source, query) {
-        names.filter { it != source && it.contains(query.trim(), ignoreCase = true) }
-    }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(SYMR.strings.favourites_alias_pick, source)) },
-        text = {
-            Column {
-                OutlinedTextField(
-                    value = query,
-                    onValueChange = { query = it },
-                    label = { Text(stringResource(SYMR.strings.favourites_search_library)) },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (visible.isEmpty()) {
-                    NoMatches()
-                } else {
-                    FastScrollLazyColumn(Modifier.heightIn(max = 420.dp)) {
-                        items(visible, key = { it }) { name ->
-                            ListItem(
-                                headlineContent = { Text(name) },
-                                modifier = Modifier.clickable(role = Role.Button) { onPick(name) },
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_close)) }
-        },
-    )
-}
-
-@Composable
-private fun TagAliasesDialog(
-    aliases: Map<String, String>,
-    onRemove: (String) -> Unit,
-    onDismiss: () -> Unit,
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(SYMR.strings.favourites_aliases)) },
-        text = {
-            FastScrollLazyColumn(Modifier.heightIn(max = 420.dp)) {
-                items(aliases.entries.toList(), key = { it.key }) { (from, to) ->
-                    ListItem(
-                        headlineContent = { Text(stringResource(SYMR.strings.favourites_alias_pair, from, to)) },
-                        trailingContent = {
-                            IconButton(onClick = { onRemove(from) }) {
-                                Icon(
-                                    MaterialSymbols.Rounded.Delete,
-                                    contentDescription = stringResource(MR.strings.action_remove),
-                                )
-                            }
-                        },
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(MR.strings.action_close)) }
-        },
     )
 }
 
